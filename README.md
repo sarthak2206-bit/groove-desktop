@@ -33,3 +33,5 @@ Pushes build and test both systems. To publish a reviewed release after successf
     git push origin v0.1.1
 
 The private tag workflow rebuilds, checks both ZIP digests and version, and creates a release with archives and checksum files. Source pushes alone never replace installed builds. Never commit credentials, album art or lyric files.
+
+Alternatively run Groove from GitHub Actions on main, entering vX.Y.Z matching VERSION. The publish job creates a fresh tag only after both builds pass. Leave the field blank for build-only. Every release runs verify-release.js with read-only permissions against the live private release and checks the updater's selection, downloads, digests, and ZIP contents.

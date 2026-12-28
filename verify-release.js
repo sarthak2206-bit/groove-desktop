@@ -1,0 +1,36 @@
+const select = require('./release.js')
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const {execFileSync} = require('node:child_process')
+const {createHash} = require('node:crypto')
+const version = fs.readFileSync('VERSION','utf8').trim()
+const base = 'repos/sarthak2206-bit/groove-desktop'
+function api(path, binary = false) {
+  const raw = execFileSync('gh',['api','--hostname','github.com',base+path,
+    ...(binary ? ['-H','Accept: application/octet-stream'] : [])],{maxBuffer:160000000})
+  return binary ? raw : JSON.parse(raw)
+}
+assert.equal(api('').visibility, 'private')
+const release = api('/releases/latest')
+assert.equal(release.tag_name,'v'+version)
+assert.equal(release.assets.length,4)
+console.log(release.html_url, 'private', release.id)
+for (const platform of ['arm64','win-x64']) {
+  assert.equal(select(release,version,platform).current,true)
+  const asset = select(release,'0.0.0',platform)
+  assert(asset && asset.next === version)
+  const archive = api('/releases/assets/'+asset.id,true)
+  assert.equal(archive.length,asset.size)
+  const sha = createHash('sha256').update(archive).digest('hex')
+  assert.equal(sha,asset.digest)
+  const sidecar = release.assets.find(a=>a.name===asset.file+'.sha256')
+  assert(sidecar && sidecar.state==='uploaded')
+  const check = api('/releases/assets/'+sidecar.id,true)
+  assert.equal(check.toString().trim(),sha+'  '+asset.file)
+  assert.equal(sidecar.digest,'sha256:'+createHash('sha256').update(check).digest('hex'))
+  fs.writeFileSync(asset.file,archive,{flag:'wx'})
+  execFileSync('unzip',['-tq',asset.file])
+  const names = execFileSync('unzip',['-Z1',asset.file],{encoding:'utf8'}).split('\n').map(n=>n.replaceAll('\\','/'))
+  assert(names.includes(platform==='arm64'?'Groove.app/Contents/MacOS/Groove':'Groove.exe'))
+  console.log(asset.file,asset.size,sha,'verified',sidecar.name,'asset IDs',asset.id,sidecar.id)
+}
