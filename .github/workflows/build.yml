@@ -1,0 +1,50 @@
+name: Groove
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node test.js
+      - run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Groove-arm64
+          path: |
+            Groove-*-arm64.zip
+            Groove-*-arm64.zip.sha256
+          retention-days: 5
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v') && github.event.repository.private
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Groove-arm64
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          test "$GITHUB_REF_NAME" = "v$version"
+          archive="Groove-$version-arm64.zip"
+          sha256sum -c "$archive.sha256"
+          gh release create "$GITHUB_REF_NAME" "$archive" "$archive.sha256" --verify-tag --generate-notes

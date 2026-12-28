@@ -1,0 +1,119 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Groove • Listening room</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#b39e84;color:#312619;font:14px Arial,sans-serif;overflow:hidden}
+#room,#wall,#light,#dust{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#room{display:grid;place-items:center;background:radial-gradient(ellipse at 25% 10%,#ecd7ba,#ab9075 85%);transition:filter 1s}
+#wall{background-size:cover;background-position:center}
+#dust{opacity:.24;mix-blend-mode:overlay}
+#light{background:linear-gradient(118deg,#38221766 8%,transparent 12% 27%,#2a171042 30% 32%,transparent 35% 63%,#27191670 68%),linear-gradient(18deg,#25151040,transparent 43% 72%,#26191050 75% 80%,transparent 84%);mix-blend-mode:multiply}
+.night #room{filter:brightness(.84) saturate(1.13)}
+.night #light{background:radial-gradient(ellipse at 41% 43%,#ffdbac55 2%,#b5754270 36%,#171728cc 84%),linear-gradient(115deg,#190f20aa,transparent 42%)}
+#stage{font-size:min(.88vw,1.42vh);width:100em;height:52em;position:relative}
+#deck{position:absolute;right:0;top:0;width:64em;height:52em;border-radius:1.45em;background:#643b25;box-shadow:0 .2em .25em #120900,0 .85em #301808,0 1.2em 1em #150902cb,1.9em 3em 4em #200e02a8,4em 5em 9em #230e0255}
+#wood,.glass{width:100%;height:100%;border-radius:inherit;position:absolute}
+.glass{box-shadow:inset .12em .13em .16em #ffe6bfac,inset -.12em -.18em .25em #130600ce;background:linear-gradient(130deg,#ffc68629,transparent 46%,#2009005c)}
+.panel{position:absolute;inset:1.1em 1.1em 1.1em 50em;border-radius:.7em;background:linear-gradient(120deg,#47413cb3,#151313dd 30% 62%,#302822dd);box-shadow:inset .05em .08em .15em #fff8,0 .1em .2em #0c0603}
+.round{border-radius:50%;position:absolute}
+.metal{background:repeating-conic-gradient(#141413 0deg,#bcb8ae 38deg,#504e47 64deg,#fcf6e5 92deg,#595650 120deg,#161616 180deg);box-shadow:inset .08em .1em .1em #fff9,inset -.1em -.13em .1em #000b,0 .22em .1em #151410,.4em .8em .9em #000b}
+.rim{width:47em;height:47em;left:2.1em;top:2.5em;box-shadow:0 0 0 .35em #261e19,0 .55em 0 .37em #161310,.55em 1.25em 1.6em #000b}
+.disc{inset:.87em;background:repeating-radial-gradient(circle,#111 0 .065em,#252321 .08em,#100f0f .13em);box-shadow:0 0 0 .28em #0a0909,inset 0 0 0 .3em #111}
+.disc:after{content:'';position:absolute;inset:0;border-radius:inherit;background:repeating-conic-gradient(from 12deg,transparent,#efefef08 20deg,#e8ecf52b 32deg,#ccd5df0a 41deg,transparent 72deg,#0007 98deg,#fff1 145deg,transparent 180deg)}
+#bands{position:absolute;inset:0;width:100%;height:100%}
+#spin{inset:0;animation:rotate 1.8s linear infinite paused}
+.on #spin{animation-play-state:running}
+@keyframes rotate{to{transform:rotate(360deg)}}
+#label{inset:34%;background:#c86035 center/cover;box-shadow:0 0 0 .25em #070707,0 0 0 1.75em #141313}
+#label:before{content:'';position:absolute;inset:30%;border-radius:50%;box-shadow:0 .07em .08em #fff6,inset .1em .15em .22em #0007}
+.pin{inset:49%;z-index:2}
+#arm{position:absolute;top:9.3em;left:55.5em;transform-origin:0 0;transform:rotate(0deg);transition:transform 1.25s cubic-bezier(.5,0,.25,1);filter:drop-shadow(.65em .85em .45em #000a)}
+.on #arm{transform:rotate(24deg)}
+.rod,.weight,.head{position:absolute;background:linear-gradient(90deg,#181712,#817969 12%,#fffbeb 31%,#968f82 48%,#302d28 80%,#090909 94%,#868175);border-radius:.14em}
+.rod{width:.9em;left:-.45em;height:26em}
+.weight{top:-7em;width:4.1em;left:-2.05em;height:4.7em;border-top:.45em solid #282724;border-bottom:1em double #1b1918}
+.head{top:25.4em;left:-1.12em;width:2.25em;height:5em;background:linear-gradient(90deg,#726f64,#302e2a 9%,#121211);transform:rotate(16deg);transform-origin:top;border-bottom:.7em solid #bb5227;box-shadow:inset 0 .12em #fff6}
+.head:before{content:'• •';color:#cbbcab;position:absolute;top:1em;left:.38em}
+.head:after{content:'';position:absolute;width:3em;height:.26em;background:#c8bba4;left:1.7em;top:1em}
+.base{width:8em;height:8em;left:51.5em;top:5.3em;border:.65em solid #0e0e0f}
+.pivot{width:4.3em;height:4.3em;left:53.35em;top:7.15em;border:.4em solid #272724}
+.knob{width:4.4em;height:4.4em;right:6.5em;bottom:3.4em;border:.3em solid #211e19}
+.knob:after{content:'';position:absolute;height:1em;width:.16em;background:#191613;left:49%;top:.1em}
+.led{background:#625246;right:3.5em;bottom:5.2em;width:.7em;height:.7em}
+.on .led{background:#ffe6a3;box-shadow:0 0 .55em orange,0 0 1.8em .55em #ff6900a8}
+.brand{position:absolute;bottom:10em;right:2.3em;color:#dfd7c5;letter-spacing:.35em;font-size:1.18em}
+#sleeve{position:absolute;left:.4em;top:5em;width:29em;height:29em;transform:rotate(-6deg);background:#e0d6b7 center/cover;box-shadow:inset .15em 0 .16em #fff9,inset -.1em -.1em .16em #0006,0 .2em .1em #463220,.3em .6em .75em #331b0a88,1em 2em 3em #26150266}
+#sleeve:after{content:'';position:absolute;inset:0;background:linear-gradient(105deg,#fff3,transparent 38%,#0002);border-left:.5em double #fff2}
+#info{position:absolute;z-index:4;top:39em;left:0;width:32em}
+#title{font:3.1em/1.25 Georgia,serif;letter-spacing:-.045em;margin:.23em 0 .16em}
+#artist{font-size:1.2em;letter-spacing:.04em}
+#artist,#title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#source{font-size:.86em;letter-spacing:.25em;text-transform:uppercase}
+.night #info,.custom #info{color:#fff0d9;text-shadow:0 .1em .4em #120802}
+.custom #info{background:#191612a8;padding:1em;border-radius:.55em}
+nav{position:fixed;bottom:3vh;left:50%;transform:translateX(-50%);display:flex;border-radius:32px;background:#211e1bd9;padding:5px;box-shadow:0 4px 18px #0003}
+button{border:none;color:#fff2dc;background:none;padding:10px 15px;cursor:pointer;border-radius:28px;font:13px Arial;white-space:nowrap}
+button:hover,button:first-child{background:#ffe9cc21}
+@media(max-aspect-ratio:1/1){#stage{font-size:min(1.39vw,.88vh);width:64em;height:88em}#sleeve{top:59em;width:24em;height:24em}#info{top:64em;left:30em;font-size:1.02em}button{padding:9px}}
+.night #info{text-shadow:0 .08em .16em #230d04,0 0 .55em #230d04}
+@media(max-height:550px) and (orientation:landscape){#stage{font-size:min(.88vw,1.31vh);margin-bottom:5vh}}
+</style>
+<body><div id=room><div id=wall></div><canvas id=dust></canvas><div id=stage>
+<div id=sleeve></div>
+<div id=deck><canvas id=wood></canvas><div class=glass></div><div class=panel></div>
+<div class="round metal rim"><div class="disc round"><canvas id=bands></canvas><div id=spin class=round><div id=label class=round></div></div><div class="round metal pin"></div></div></div>
+<div class="round metal base"></div><div id=arm><div class=rod></div><div class=weight></div><div class=head></div></div><div class="round metal pivot"></div>
+<div class=brand>GROOVE</div><div class="round metal knob"></div><div class="round led"></div></div>
+<div id=info><div id=source></div><div id=title></div><div id=artist></div></div></div><div id=light></div></div>
+<nav><button id=play>Pause</button><button id=scene>Night</button><button id=photo>Backdrop</button><button id=full>Full screen</button></nav><input type=file hidden id=file accept="image/*">
+<script>
+const $=id=>document.getElementById(id),body=document.body
+let seed=715
+function rand(){seed=seed*16807%2147483647;return seed/2147483647}
+function canvas(el,w,h=w){el.width=w;el.height=h;return el.getContext('2d')}
+function texture(el,w,h,wood){
+ const ctx=canvas(el,w,h),im=ctx.createImageData(w,h)
+ const grain=Array.from({length:h+200},()=>rand()*27)
+ for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++){
+ const f=y+80+6*Math.sin(x*.004+y*.013)+10*Math.sin(x*.002-y*.008)+Math.sin(x*.013+y*.02)*2
+ const v=wood?grain[Math.floor(f)]+8*Math.sin(f*.21)+7*Math.sin(f*.045)+rand()*13:rand()*255
+ im.data.set(wood?[98+v,49+v*.73,24+v*.5,255]:[v,v,v,255],i);i+=4
+ }
+ ctx.putImageData(im,0,0)
+}
+texture($('wood'),1500,1200,true);texture($('dust'),1500,950,false)
+const b=canvas($('bands'),1200)
+for(let r of [228,270,311,369,414,480,532,572,586]){
+ b.beginPath();b.arc(600,600,r,0,7);b.lineWidth=5;b.strokeStyle='#000a';b.stroke();b.lineWidth=1;b.strokeStyle='#fff3';b.stroke()
+}
+const art=canvas(document.createElement('canvas'),900)
+art.fillStyle='#e5d6b9';art.fillRect(0,0,900,900)
+art.fillStyle='#c64d22';art.beginPath();art.arc(586,410,215,0,7);art.fill()
+for(let j=0;j<5;j++){
+ art.fillStyle=['#bc8b62','#976141','#633b29','#37342d','#191f1d'][j]
+ art.beginPath();art.moveTo(0,900)
+ let n=0
+ for(let x=0;x<=900;x++){n=.993*n+rand()*4-2;art.lineTo(x,480+j*79+n+84*Math.sin(x*.005+j*2)+20*Math.sin(x*.013+j))}
+ art.lineTo(900,900);art.fill()
+}
+art.fillStyle='#262522';art.font='80px Georgia';art.fillText('After Light',52,120);art.font='20px Arial';art.fillText('S A R T H A K    /    0 1',58,172)
+for(let i=0;i<150000;i++){art.fillStyle=rand()>.5?'#fff2':'#0002';art.fillRect(rand()*900,rand()*900,2,2)}
+const cover=art.canvas.toDataURL('image/jpeg',.94)
+let current=''
+function update(name,artist,source,playing,image){
+ $('title').textContent=name;$('artist').textContent=artist;$('source').textContent=source
+ body.classList.toggle('on',playing);$('play').textContent=playing?'Pause':'Play'
+ if(current!==(image||cover)){current=image||cover;for(let el of ['label','sleeve'])$(el).style.backgroundImage='url("'+current+'")'}
+}
+function suspend(v){$('spin').style.animationPlayState=v?'paused':''}
+function night(v){body.classList.toggle('night',v);$('scene').textContent=v?'Day':'Night'}
+function backdrop(url){body.classList.toggle('custom',!!url);$('wall').style.backgroundImage=url?'url("'+url+'")':'none';$('photo').textContent=url?'Reset':'Backdrop'}
+function demo(on){update('After Light','Sarthak   /   Listening Room','Silent study   •   01',on,cover)}
+$('play').onclick=()=>demo(!body.classList.contains('on'))
+$('scene').onclick=()=>night(!body.classList.contains('night'))
+$('photo').onclick=()=>body.classList.contains('custom')?backdrop(''):$('file').click()
+$('file').onchange=e=>{const f=e.target.files[0];if(f){backdrop(URL.createObjectURL(f));e.target.value=''}}
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+document.onfullscreenchange=()=>$('full').textContent=document.fullscreenElement?'Exit':'Full screen'
+
+if(location.hash.includes('native'))document.querySelector('nav').style.display='none'
+night(location.hash.includes('night'));demo(true)
+</script></body></html>

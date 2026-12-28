@@ -1,0 +1,219 @@
+import AppKit
+import WebKit
+import UniformTypeIdentifiers
+import CoreGraphics
+
+enum Player: String {
+    case music = "com.apple.Music", spotify = "com.spotify.client"
+    var title: String { self == .music ? "Apple Music" : "Spotify" }
+    var running: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: rawValue).isEmpty }
+}
+
+struct Track {
+    let title: String, artist: String, source: String
+    let playing: Bool
+    var image: String = ""
+}
+
+func js(_ value: String) -> String {
+    let data = try! JSONEncoder().encode(value)
+    return String(decoding: data, as: UTF8.self)
+}
+
+func jpeg(_ bytes: Data) -> String {
+    guard let original = NSImage(data: bytes), original.size.width > 0 else { return "" }
+    let small = NSImage(size: NSSize(width: 900, height: 900))
+    small.lockFocus()
+    original.draw(in: NSRect(origin: .zero, size: small.size))
+    small.unlockFocus()
+    guard let tiff = small.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+          let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) else { return "" }
+    return "data:image/jpeg;base64," + data.base64EncodedString()
+}
+
+// Keep AppleScript on the main thread. Read only the source the user selected.
+final class Reader {
+    var key = "", image = ""
+    var blocked = false
+    func read(_ p: Player) -> Track {
+        let idle = Track(title: "Ready when you are", artist: "Play a track in " + p.title, source: p.title, playing: false)
+        let denied = Track(title: "Access needed", artist: "Check Privacy & Security → Automation", source: p.title, playing: false)
+        if blocked { return denied }
+        guard p.running else { key = ""; image = ""; return idle }
+        let script = """
+        if application id "\(p.rawValue)" is running then
+            tell application id "\(p.rawValue)"
+                with timeout of 2 seconds
+                    if player state is stopped then return {}
+                    set t to current track
+                    set a to ""
+                    set b to ""
+                    try
+                        set a to artist of t as text
+                        set b to album of t as text
+                    end try
+                    return {name of t as text, a, b, player state is playing}
+                end timeout
+            end tell
+        end if
+        return {}
+        """
+        var error: NSDictionary?
+        guard let result = NSAppleScript(source: script)?.executeAndReturnError(&error), error == nil else {
+            if (error?["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue == -1743 {
+                blocked = true
+                return denied
+            }
+            return Track(title: "Source unavailable", artist: "Check playback in " + p.title, source: p.title, playing: false)
+        }
+        guard result.numberOfItems == 4, let name = result.atIndex(1)?.stringValue else { return idle }
+        let artist = result.atIndex(2)?.stringValue ?? ""
+        let album = result.atIndex(3)?.stringValue ?? ""
+        let identity = [p.rawValue, name, artist, album].joined(separator: "\u{1f}")
+        if identity != key {
+            key = identity
+            image = ""
+            if p == .music && p.running {
+                let art = """
+                if application id "com.apple.Music" is running then
+                    tell application id "com.apple.Music"
+                        with timeout of 2 seconds
+                            return raw data of artwork 1 of current track
+                        end timeout
+                    end tell
+                end if
+                """
+                if let bytes = NSAppleScript(source: art)?.executeAndReturnError(&error).data, error == nil, !bytes.isEmpty {
+                    image = jpeg(bytes)
+                }
+            }
+        }
+        return Track(title: name, artist: artist, source: p.title, playing: result.atIndex(4)?.booleanValue ?? false, image: image)
+    }
+}
+
+final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMenuDelegate {
+    let updates = Updates()
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let menu = NSMenu()
+    let view = WKWebView(frame: .zero)
+    let window = NSWindow(contentRect: NSRect(x:0,y:0,width:960,height:600), styleMask: [.borderless], backing: .buffered, defer: false)
+    var reader = Reader()
+    var source: Player?
+    var desktop = false, dark = false, spinning = true, ready = false
+    var display: NSNumber?
+    var photo = "", previous = ""
+    var timer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        item.button?.title = "◉ Groove"
+        menu.delegate = self
+        item.menu = menu
+        window.contentView = view
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        view.navigationDelegate = self
+        guard let file = Bundle.main.url(forResource: "Groove", withExtension: "html"),
+              let url = URL(string: file.absoluteString + "#native") else { NSApp.terminate(nil); return }
+        view.loadFileURL(url, allowingReadAccessTo: file)
+        place()
+        NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(visibility), name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        let t = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.35
+        timer = t
+        updates.start()
+    }
+    func id(_ s: NSScreen) -> NSNumber? { s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }
+    func place() {
+        guard let s = NSScreen.screens.first(where: { id($0) == display }) ?? NSScreen.screens.first else { return }
+        display = id(s)
+        window.level = desktop ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1) : .normal
+        window.ignoresMouseEvents = desktop
+        let f = s.visibleFrame
+        let width = min(f.width * 0.85, f.height * 1.3)
+        let frame = NSRect(x:f.midX-width/2, y:f.midY-width/3.2,width:width,height:width/1.6)
+        window.setFrame(desktop ? s.frame : frame, display: true)
+        window.orderFrontRegardless()
+    }
+    @objc func changed() { if window.isVisible { place() } }
+    @objc func visibility() {
+        let visible = window.occlusionState.contains(.visible)
+        run("suspend(\(!visible))")
+        if visible { poll() }
+    }
+    func run(_ code: String) { if ready { view.evaluateJavaScript(code, completionHandler:nil) } }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ready = true
+        run("night(\(dark));backdrop(\(js(photo)));demo(\(spinning))")
+        previous = ""
+        visibility()
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { ready = false; webView.reload() }
+    func poll() {
+        guard ready, window.occlusionState.contains(.visible), let player = source else { return }
+        let track = reader.read(player)
+        let state = "update(\(js(track.title)),\(js(track.artist)),\(js(track.source)),\(track.playing),"
+        if previous != state {
+            previous = state
+            run(state + js(track.image) + ")")
+        }
+    }
+    func add(_ title: String, _ action: Selector, _ checked: Bool = false, value: Any? = nil) {
+        let entry = menu.addItem(withTitle:title, action:action, keyEquivalent:"")
+        entry.target = self
+        entry.state = checked ? .on : .off
+        entry.representedObject = value
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        add("Silent study", #selector(selectPlayer(_:)), source == nil)
+        if source == nil { add(spinning ? "Pause study" : "Resume study", #selector(toggleSpin)) }
+        for p in [Player.music, .spotify] { add(p.title, #selector(selectPlayer(_:)), source == p, value:p.rawValue) }
+        menu.addItem(.separator())
+        add("Night lighting", #selector(light), dark)
+        add("Choose background…", #selector(choose))
+        if !photo.isEmpty { add("Reset background", #selector(reset)) }
+        menu.addItem(.separator())
+        for (index,s) in NSScreen.screens.enumerated() {
+            add("\(index + 1)   " + s.localizedName, #selector(screen(_:)), display == id(s), value:id(s))
+        }
+        add("Show on desktop", #selector(layer), desktop)
+        add(window.isVisible ? "Hide Groove" : "Show Groove", #selector(toggle))
+        menu.addItem(.separator())
+        add("Daily update checks", #selector(automatic), updates.enabled)
+        add(updates.status, #selector(checkNow))
+        add("Quit Groove", #selector(quit))
+    }
+    @objc func selectPlayer(_ entry: NSMenuItem) {
+        source = Player(rawValue: entry.representedObject as? String ?? "")
+        reader = Reader()
+        previous = ""
+        if source == nil { run("demo(\(spinning))") }
+        else { run("update('Waiting for playback','','',false,'')"); poll() }
+    }
+    @objc func toggleSpin() { spinning.toggle(); run("demo(\(spinning))") }
+    @objc func light() { dark.toggle(); run("night(\(dark))") }
+    @objc func choose() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.jpeg, .png, .heic]
+        NSApp.activate(ignoringOtherApps:true)
+        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf:url),
+              let type = NSBitmapImageRep(data:data)?.representation(using:.jpeg, properties:[.compressionFactor:0.88]) else { return }
+        photo = "data:image/jpeg;base64," + type.base64EncodedString()
+        run("backdrop(\(js(photo)))")
+    }
+    @objc func reset() { photo = ""; run("backdrop('')") }
+    @objc func screen(_ entry: NSMenuItem) { display = entry.representedObject as? NSNumber; place() }
+    @objc func layer() { desktop.toggle(); place() }
+    @objc func toggle() { if window.isVisible { window.orderOut(nil) } else { place() } }
+    @objc func automatic() { updates.enabled.toggle(); updates.start() }
+    @objc func checkNow() { if updates.available != nil { updates.download() } else { updates.check(true) } }
+    @objc func quit() { NSApp.terminate(nil) }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let delegate = Groove()
+app.delegate = delegate
+app.run()
