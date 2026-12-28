@@ -29,7 +29,15 @@ final class Updates {
         let binary = folder.appendingPathComponent("gh")
         if FileManager.default.fileExists(atPath:binary.path) {
             let manifest = folder.appendingPathComponent("gh.sha256")
-            guard binary.resolvingSymlinksInPath().path == binary.path,
+            for url in [folder.deletingLastPathComponent(), folder, binary, manifest] {
+                let attributes = try FileManager.default.attributesOfItem(atPath:url.path)
+                let expected: FileAttributeType = (url == binary || url == manifest) ? .typeRegular : .typeDirectory
+                guard attributes[.type] as? FileAttributeType == expected,
+                      (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+                      let mode = (attributes[.posixPermissions] as? NSNumber)?.intValue,
+                      (mode & 0o022) == 0 else { throw UpdateFailure.invalid }
+            }
+            guard
                   FileManager.default.isExecutableFile(atPath:binary.path),
                   let checksum = try? String(contentsOf:manifest,encoding:.utf8).split(separator:" ").first,
                   let data = try? Data(contentsOf:binary, options:.mappedIfSafe),
