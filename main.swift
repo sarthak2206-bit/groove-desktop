@@ -37,6 +37,7 @@ func jpeg(_ bytes: Data) -> String {
 final class Reader {
     var key = "", image = ""
     var blocked = false
+    var errorCode = 0
     func read(_ p: Player) -> Track {
         let idle = Track(title: "Ready when you are", artist: "Play a track in " + p.title, source: p.title, playing: false)
         let denied = Track(title: "Access needed", artist: "Check Privacy & Security → Automation", source: p.title, playing: false)
@@ -46,7 +47,8 @@ final class Reader {
         if application id "\(p.rawValue)" is running then
             tell application id "\(p.rawValue)"
                 with timeout of 2 seconds
-                    if player state is stopped then return {}
+                    set playback to player state
+                    if playback is stopped then return {}
                     set t to current track
                     set a to ""
                     set b to ""
@@ -55,8 +57,12 @@ final class Reader {
                         set b to album of t as text
                     end try
                     set coverURL to ""
-                    \(p == .spotify ? "try\nset coverURL to artwork url of t\nend try" : "")
-                    return {name of t as text, a, b, player state is playing, coverURL, player position}
+                    \(p == .spotify ? "try\nset coverURL to artwork url of t as text\nend try" : "")
+                    set pos to 0.0
+                    try
+                        set pos to player position as real
+                    end try
+                    return {(name of t as text), a, b, (playback is playing), coverURL, pos}
                 end timeout
             end tell
         end if
@@ -64,12 +70,14 @@ final class Reader {
         """
         var error: NSDictionary?
         guard let result = NSAppleScript(source: script)?.executeAndReturnError(&error), error == nil else {
+            errorCode = (error?["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue ?? -1
             if (error?["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue == -1743 {
                 blocked = true
                 return denied
             }
             return Track(title: "Source unavailable", artist: "Check playback in " + p.title, source: p.title, playing: false)
         }
+        errorCode = 0
         guard result.numberOfItems == 6, let name = result.atIndex(1)?.stringValue else { return idle }
         let artist = result.atIndex(2)?.stringValue ?? ""
         let album = result.atIndex(3)?.stringValue ?? ""
@@ -113,10 +121,20 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
-    let view = WKWebView(frame: .zero)
+    let view = WKWebView(frame: NSRect(x:0,y:0,width:1024,height:640))
     let window = WallpaperWindow(contentRect: NSRect(x:0,y:0,width:1,height:1), styleMask: [.borderless], backing: .buffered, defer: false)
     var reader = Reader()
-    var source: Player?
+    var source: Player? = .spotify
+    let probe = CommandLine.arguments.contains("--spotify-check")
+    let audit = CommandLine.arguments.contains("--verify-live")
+    let auditEnd = Date().addingTimeInterval(600)
+    var writtenFrame = -1
+    var retry = Date.distantPast
+    var activeTask: URLSessionDataTask?
+    var report = "Connecting to Spotify…"
+    var trackSerial = 0
+    var polling = false
+    var lastIdentity = ""
     let smoke = CommandLine.arguments.contains("--wallpaper-test")
     var dark = false, spinning = true, ready = false
     var display: NSNumber?
@@ -131,7 +149,9 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         window.ignoresMouseEvents = true
         window.level = wallpaperLevel
         window.animationBehavior = .none
-        if smoke { window.alphaValue = 0 }
+        window.alphaValue = 0
+        window.backgroundColor = .clear
+        window.isOpaque = false
         menu.delegate = self
         item.menu = menu
         window.contentView = view
@@ -148,12 +168,15 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         t.tolerance = 0.15
         timer = t
         if smoke {
-            DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.selfTest() }
+            source = nil
+            DispatchQueue.main.asyncAfter(deadline:.now()+3) { self.selfTest() }
+        } else if probe {
+            DispatchQueue.main.asyncAfter(deadline:.now()+300) { self.quit() }
         } else { updates.start() }
     }
     func id(_ s: NSScreen) -> NSNumber? { s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }
     var wallpaperLevel: NSWindow.Level {
-        NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+        NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 2)
     }
     func safe(_ screen: NSScreen) -> Bool {
         window.level == wallpaperLevel && wallpaperLevel.rawValue < Int(CGWindowLevelForKey(.desktopIconWindow)) &&
@@ -171,7 +194,7 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         if !safe(s) { window.orderOut(nil) }
     }
     func selfTest() {
-        guard let s = NSScreen.screens.first(where: { id($0) == display }), safe(s), window.isVisible,
+        guard ready, let s = NSScreen.screens.first(where: { id($0) == display }), safe(s), window.isVisible,
               window.alphaValue == 0, item.button != nil else { exit(2) }
         menuNeedsUpdate(menu)
         guard let hide = menu.item(withTitle:"Hide wallpaper"), let quitItem = menu.item(withTitle:"Quit Groove"),
@@ -182,7 +205,7 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         guard window.isVisible, safe(s) else { exit(5) }
         print("Desktop-only check passed. Frame \(window.frame), level \(window.level.rawValue), icons \(CGWindowLevelForKey(.desktopIconWindow)), click-through \(window.ignoresMouseEvents), hide/show passed.")
         fflush(stdout)
-        quit()
+        menu.performActionForItem(at:menu.index(of:quitItem))
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         item.button?.performClick(nil)
@@ -190,44 +213,82 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     }
     @objc func changed() { if window.isVisible { place() } }
     @objc func visibility() {
-        let visible = window.occlusionState.contains(.visible)
+        let visible = window.isVisible
         run("suspend(\(!visible))")
-        if visible { poll() }
+        if visible && ready { poll() }
     }
     func run(_ code: String) { if ready { view.evaluateJavaScript(code, completionHandler:nil) } }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
-        run("night(\(dark));backdrop(\(js(photo)));demo(\(spinning))")
+        run("night(\(dark));backdrop(\(js(photo)))")
+        if source == nil { run("demo(\(spinning))") }
+        else { run("update('Connecting…','','Spotify',false,'')") }
+        if !smoke && !probe {
+            view.evaluateJavaScript("document.getElementById('deck').offsetWidth > 0") { result,_ in
+                guard result as? Bool == true, let s = NSScreen.screens.first(where: { self.id($0) == self.display }), self.safe(s) else { self.window.orderOut(nil); return }
+                self.window.alphaValue = 1
+            }
+        }
         previous = ""
         visibility()
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { ready = false; webView.reload() }
     func poll() {
-        guard ready, window.occlusionState.contains(.visible), let player = source else { return }
+        guard ready, window.isVisible, !polling, let player = source else { return }
+        polling = true
+        defer { polling = false }
         let track = reader.read(player)
         seconds = track.seconds.isFinite ? track.seconds : 0
-        if track.url != artKey {
+        if track.url != artKey || (!track.url.isEmpty && cover.isEmpty && activeTask == nil && Date() >= retry) {
+            activeTask?.cancel()
+            activeTask = nil
+            retry = Date().addingTimeInterval(12)
             artKey = track.url
             cover = ""
             previous = ""
             if let u = URL(string:track.url), u.scheme == "https", u.host == "i.scdn.co", u.path.hasPrefix("/image/"), u.port == nil, u.user == nil {
-                images.dataTask(with:u) { data,response,_ in
-                    guard let bytes = data, bytes.count <= 8000000, response?.mimeType?.hasPrefix("image/") == true else { return }
+                activeTask = images.dataTask(with:u) { data,response,_ in
                     DispatchQueue.main.async {
                         guard self.artKey == track.url else { return }
+                        self.activeTask = nil
+                        guard let bytes = data, bytes.count <= 8000000, response?.mimeType?.hasPrefix("image/") == true else { return }
                         self.cover = jpeg(bytes)
                         self.previous = ""
                         self.poll()
                     }
-                }.resume()
+                }
+                activeTask?.resume()
             }
         }
+        if reader.key != lastIdentity { trackSerial += 1; lastIdentity = reader.key }
+        report = reader.blocked ? "Allow Groove → Spotify in Automation, then reselect Spotify" : track.title + " · " + track.artist
         let state = "update(\(js(track.title)),\(js(track.artist)),\(js(track.source)),\(track.playing),"
         if previous != state {
             previous = state
             run(state + js(track.image.isEmpty ? cover : track.image) + ")")
         }
         run("project(\(seconds))")
+        if probe || (audit && Date() < auditEnd) {
+            let summary = "track=\(trackSerial) title=\(!track.title.isEmpty && !reader.key.isEmpty) artist=\(!track.artist.isEmpty) playing=\(track.playing) seconds=\(Int(seconds)) host=\(URL(string: track.url)?.host ?? "-") coverBytes=\(cover.count) error=\(reader.errorCode)"
+            view.evaluateJavaScript("[$('title').textContent === \(js(track.title)), $('artist').textContent === \(js(track.artist)), $('sleeve').style.backgroundImage === $('label').style.backgroundImage, document.body.classList.contains('on') === \(track.playing), $('label').style.backgroundImage.includes(\(js(String(cover.suffix(80))))), getComputedStyle($('spin')).animationPlayState === (\(track.playing) ? 'running' : 'paused')]") { value,_ in
+                let checks = value as? [Bool] ?? []
+                let line = summary + " rendered=\(checks.count == 6 && checks.allSatisfy{$0} && !self.cover.isEmpty)\n"
+                print(line,terminator:""); fflush(stdout)
+                if self.audit, self.writtenFrame != self.trackSerial, !self.cover.isEmpty, checks.count == 6, checks.allSatisfy({$0}),
+                   let dir = CommandLine.arguments.last, dir.hasPrefix("/private/tmp/Groove-audit."), !dir.dropFirst(25).contains("/") {
+                    self.writtenFrame = self.trackSerial
+                    DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+                        let config = WKSnapshotConfiguration()
+                        config.snapshotWidth = 800
+                        self.view.takeSnapshot(with:config) { image,_ in
+                            guard let data = image?.tiffRepresentation, let rep = NSBitmapImageRep(data:data),
+                                  let jpg = rep.representation(using:.jpeg,properties:[.compressionFactor:0.92]) else { return }
+                            try? jpg.write(to:URL(fileURLWithPath:dir).appendingPathComponent("wall.jpg"),options:.atomic)
+                        }
+                    }
+                }
+            }
+        }
     }
     func add(_ title: String, _ action: Selector, _ checked: Bool = false, value: Any? = nil) {
         let entry = menu.addItem(withTitle:title, action:action, keyEquivalent:"")
@@ -241,6 +302,10 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         add("Quit Groove", #selector(quit))
         menu.items.last?.keyEquivalent = "q"
         menu.addItem(.separator())
+        if source != nil {
+            let line = menu.addItem(withTitle:String(report.prefix(64)),action:nil,keyEquivalent:"")
+            line.isEnabled = false
+        }
         add("Silent study", #selector(selectPlayer(_:)), source == nil)
         if source == nil { add(spinning ? "Pause study" : "Resume study", #selector(toggleSpin)) }
         for p in [Player.music, .spotify] { add(p.title, #selector(selectPlayer(_:)), source == p, value:p.rawValue) }
@@ -263,6 +328,7 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     @objc func selectPlayer(_ entry: NSMenuItem) {
         source = Player(rawValue: entry.representedObject as? String ?? "")
         reader = Reader()
+        activeTask?.cancel(); activeTask = nil
         artKey = ""; cover = ""
         previous = ""
         if source == nil { run("demo(\(spinning))") }
