@@ -13,6 +13,8 @@ struct Track {
     let title: String, artist: String, source: String
     let playing: Bool
     var image: String = ""
+    var url = ""
+    var seconds = 0.0
 }
 
 func js(_ value: String) -> String {
@@ -52,7 +54,9 @@ final class Reader {
                         set a to artist of t as text
                         set b to album of t as text
                     end try
-                    return {name of t as text, a, b, player state is playing}
+                    set coverURL to ""
+                    \(p == .spotify ? "try\nset coverURL to artwork url of t\nend try" : "")
+                    return {name of t as text, a, b, player state is playing, coverURL, player position}
                 end timeout
             end tell
         end if
@@ -66,7 +70,7 @@ final class Reader {
             }
             return Track(title: "Source unavailable", artist: "Check playback in " + p.title, source: p.title, playing: false)
         }
-        guard result.numberOfItems == 4, let name = result.atIndex(1)?.stringValue else { return idle }
+        guard result.numberOfItems == 6, let name = result.atIndex(1)?.stringValue else { return idle }
         let artist = result.atIndex(2)?.stringValue ?? ""
         let album = result.atIndex(3)?.stringValue ?? ""
         let identity = [p.rawValue, name, artist, album].joined(separator: "\u{1f}")
@@ -88,12 +92,19 @@ final class Reader {
                 }
             }
         }
-        return Track(title: name, artist: artist, source: p.title, playing: result.atIndex(4)?.booleanValue ?? false, image: image)
+        return Track(title: name, artist: artist, source: p.title, playing: result.atIndex(4)?.booleanValue ?? false, image: image, url: result.atIndex(5)?.stringValue ?? "", seconds: result.atIndex(6)?.doubleValue ?? 0)
     }
 }
 
+final class ArtSession: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
 final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMenuDelegate {
     let updates = Updates()
+    let images = URLSession(configuration:.ephemeral,delegate:ArtSession(),delegateQueue:nil)
+    var artKey = "", cover = "", seconds = 0.0
+    var offset = [0,0]
+
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
     let view = WKWebView(frame: .zero)
@@ -119,8 +130,8 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         place()
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(visibility), name: NSWindow.didChangeOcclusionStateNotification, object: window)
-        let t = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
-        t.tolerance = 0.35
+        let t = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.15
         timer = t
         updates.start()
     }
@@ -153,11 +164,29 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     func poll() {
         guard ready, window.occlusionState.contains(.visible), let player = source else { return }
         let track = reader.read(player)
+        seconds = track.seconds.isFinite ? track.seconds : 0
+        if track.url != artKey {
+            artKey = track.url
+            cover = ""
+            previous = ""
+            if let u = URL(string:track.url), u.scheme == "https", u.host == "i.scdn.co", u.path.hasPrefix("/image/"), u.port == nil, u.user == nil {
+                images.dataTask(with:u) { data,response,_ in
+                    guard let bytes = data, bytes.count <= 8000000, response?.mimeType?.hasPrefix("image/") == true else { return }
+                    DispatchQueue.main.async {
+                        guard self.artKey == track.url else { return }
+                        self.cover = jpeg(bytes)
+                        self.previous = ""
+                        self.poll()
+                    }
+                }.resume()
+            }
+        }
         let state = "update(\(js(track.title)),\(js(track.artist)),\(js(track.source)),\(track.playing),"
         if previous != state {
             previous = state
-            run(state + js(track.image) + ")")
+            run(state + js(track.image.isEmpty ? cover : track.image) + ")")
         }
+        run("project(\(seconds))")
     }
     func add(_ title: String, _ action: Selector, _ checked: Bool = false, value: Any? = nil) {
         let entry = menu.addItem(withTitle:title, action:action, keyEquivalent:"")
@@ -172,6 +201,9 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         for p in [Player.music, .spotify] { add(p.title, #selector(selectPlayer(_:)), source == p, value:p.rawValue) }
         menu.addItem(.separator())
         add("Night lighting", #selector(light), dark)
+        add("Load synced lyrics for current track…", #selector(lyrics))
+        add("Move projection up", #selector(shift(_:)), value:-5)
+        add("Move projection down", #selector(shift(_:)), value:5)
         add("Choose background…", #selector(choose))
         if !photo.isEmpty { add("Reset background", #selector(reset)) }
         menu.addItem(.separator())
@@ -188,12 +220,30 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     @objc func selectPlayer(_ entry: NSMenuItem) {
         source = Player(rawValue: entry.representedObject as? String ?? "")
         reader = Reader()
+        artKey = ""; cover = ""
         previous = ""
         if source == nil { run("demo(\(spinning))") }
         else { run("update('Waiting for playback','','',false,'')"); poll() }
     }
     @objc func toggleSpin() { spinning.toggle(); run("demo(\(spinning))") }
-    @objc func light() { dark.toggle(); run("night(\(dark))") }
+    @objc func light() { dark.toggle(); run("night(\(dark))"); aim() }
+    func aim() {
+        let delta = offset[dark ? 1 : 0]
+        run("position(\(dark ? 53 : 47),\(48+delta),\(dark ? -7 : 7))")
+    }
+    @objc func shift(_ entry:NSMenuItem) {
+        let i = dark ? 1 : 0
+        offset[i] = max(-26,min(26,offset[i] + (entry.representedObject as? Int ?? 0)))
+        aim()
+    }
+    @objc func lyrics() {
+        let panel = NSOpenPanel()
+        NSApp.activate(ignoringOtherApps:true)
+        let original = reader.key
+        guard panel.runModal() == .OK, original == reader.key, let url = panel.url, url.pathExtension.lowercased() == "lrc",
+              let text = try? String(contentsOf:url,encoding:.utf8), text.utf8.count < 500000 else { return }
+        run("importLRC(\(js(text)));project(\(seconds))")
+    }
     @objc func choose() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.jpeg, .png, .heic]

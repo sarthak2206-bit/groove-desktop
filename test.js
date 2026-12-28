@@ -6,14 +6,14 @@ assert.equal(select(sample,'0.9.9').id,17)
 for(const version of ['0.10.0','1.0.0']) assert(select(sample,version).current)
 for(const change of [{draft:true},{prerelease:true},{tag_name:'v0.10.0-beta'},{tag_name:'v1.2.3/evil'},{assets:[]},{assets:[asset,asset]}])
   assert.equal(select({...sample,...change},'0.1.0'),null)
-for(const change of [{size:0},{size:50000001},{digest:'bad'},{id:-1},{name:'other.zip'}])
+for(const change of [{size:0},{size:150000001},{digest:'bad'},{id:-1},{name:'other.zip'}])
   assert.equal(select({...sample,assets:[{...asset,...change}]},'0.1.0'),null)
 console.log('14 release fixtures passed')
 const vm=require('node:vm')
-const js=require('node:fs').readFileSync('Groove.html','utf8').split('<script>')[1].split('</script>')[0]
+const js=require('node:fs').readFileSync(__dirname+'/Groove.html','utf8').split('<script>')[1].split('</script>')[0]
 const classes=new Set(), nodes={}
 const ctx=new Proxy({createImageData:()=>({data:{set(){}}})},{get:(obj,k)=>obj[k]||(()=>{})})
-const node=()=>({style:{},getContext:()=>ctx})
+const node=()=>({style:{setProperty(){}},getContext:()=>ctx})
 ctx.canvas={toDataURL:()=>'cover'}
 const document={getElementById:id=>nodes[id]??=node(),createElement:node,body:{classList:{toggle:(k,on)=>on?classes.add(k):classes.delete(k),contains:k=>classes.has(k)}}}
 const env={document,location:{hash:''}}
@@ -34,3 +34,13 @@ assert(classes.has('custom'))
 nodes.photo.onclick()
 assert(!classes.has('custom'))
 console.log('Scene state tests passed')
+
+assert.equal(env.importLRC('[00:01.00]Study A\n[00:04.00]Study B'),2)
+env.project(5)
+assert.equal(nodes.projection.textContent,'Study B')
+env.project(2)
+assert.equal(nodes.projection.textContent,'Study A')
+env.update('Second','Artist','Player',true,'')
+assert.equal(nodes.projection.textContent,'')
+assert.equal(select({...sample,assets:[{...asset,name:'Groove-0.10.0-win-x64.zip'}]},'0.1.0','win-x64').id,17)
+console.log('Projection sync, seeking, track change and Windows release selection passed')

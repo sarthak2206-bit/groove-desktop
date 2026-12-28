@@ -55,8 +55,19 @@ button:hover,button:first-child{background:#ffe9cc21}
 @media(max-aspect-ratio:1/1){#stage{font-size:min(1.39vw,.88vh);width:64em;height:88em}#sleeve{top:59em;width:24em;height:24em}#info{top:64em;left:30em;font-size:1.02em}button{padding:9px}}
 .night #info{text-shadow:0 .08em .16em #230d04,0 0 .55em #230d04}
 @media(max-height:550px) and (orientation:landscape){#stage{font-size:min(.88vw,1.31vh);margin-bottom:5vh}}
+
+#plaster{position:absolute;top:0;left:0;right:0;height:34%;background:linear-gradient(107deg,#635748,#99856b 42%,#675b4d 80%,#514335);overflow:hidden;box-shadow:inset 0 -1vh 2vh #26170869,0 .8vh 1vh #42261880}
+#plaster:before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,#241a1288 3%,transparent 4% 24%,#2d1c1438 24.1%,#ffebbf24 24.25%,transparent 24.45% 72%,#2b1f172b 72.1%,#fcdcb325 72.25%,transparent 72.45%)}
+#plaster:after{content:'';position:absolute;inset:0;background:linear-gradient(106deg,#251a12aa 6%,#473527 6.3%,transparent 9% 85%,#34261b88 88%,#413024 88.3%),linear-gradient(0deg,#1a0d06a6,transparent 4%);box-shadow:inset 0 -.45vh #3f3126}
+#beam{position:absolute;width:72%;height:100%;transform:translate(-50%,-50%) perspective(90vw) rotateY(var(--tilt)) rotateZ(-1.5deg);background:radial-gradient(ellipse,#ffdfa340 4%,#ffca791e 42%,transparent 70%);display:grid;place-items:center;mix-blend-mode:screen;mask-image:linear-gradient(100deg,transparent,#000 21% 76%,transparent)}
+#projection{color:#ffedc8;font:italic 3vw Georgia;white-space:pre;text-shadow:0 0 .08em #ffdfaa,0 0 .38em #ffc781,0 0 1.4em #fe993d;filter:blur(.04vw);opacity:.91}
+.night #plaster{background:radial-gradient(ellipse at 50% 110%,#704933,#271e1b 72%)}
+#stage{font-size:min(.83vw,1.05vh);top:15vh}
+#dust{z-index:1;opacity:.19}
+@media(max-aspect-ratio:1/1){#stage{font-size:min(1.38vw,.62vh);top:14vh}#plaster{height:30%}}
+@media(max-height:600px){nav{bottom:1vh}#stage{font-size:min(.81vw,.92vh)}}
 </style>
-<body><div id=room><div id=wall></div><canvas id=dust></canvas><div id=stage>
+<body><div id=room><div id=wall></div><div id=plaster><div id=beam><span id=projection></span></div></div><canvas id=dust></canvas><div id=stage>
 <div id=sleeve></div>
 <div id=deck><canvas id=wood></canvas><div class=glass></div><div class=panel></div>
 <div class="round metal rim"><div class="disc round"><canvas id=bands></canvas><div id=spin class=round><div id=label class=round></div></div><div class="round metal pin"></div></div></div>
@@ -97,14 +108,43 @@ for(let j=0;j<5;j++){
 art.fillStyle='#262522';art.font='80px Georgia';art.fillText('After Light',52,120);art.font='20px Arial';art.fillText('S A R T H A K    /    0 1',58,172)
 for(let i=0;i<150000;i++){art.fillStyle=rand()>.5?'#fff2':'#0002';art.fillRect(rand()*900,rand()*900,2,2)}
 const cover=art.canvas.toDataURL('image/jpeg',.94)
+
+let lines=[], synced='', demoMode=true
+function importLRC(text){
+  lines=[]
+  for(const line of text.split(/\r?\n/)){
+    const value=line.replace(/\[[^\]]+\]/g,'').trim()
+    for(const m of line.matchAll(/\[(\d+):([0-5]\d(?:\.\d+)?)\]/g))
+      lines.push([Number(m[1])*60+Number(m[2]),value])
+  }
+  lines.sort((a,b)=>a[0]-b[0])
+  synced=identity()
+  project(0)
+  return lines.length
+}
+function identity(){return JSON.stringify([$('source').textContent,$('title').textContent,$('artist').textContent])}
+function project(time){
+ const line=synced===identity()?lines.filter(row=>row[0]<=time).pop():null
+ const value=line && time-line[0]<14 ? line[1] : demoMode && !lines.length ? 'Light study   /   01' : ''
+ const el=$('projection')
+ if(el.textContent!==value)el.textContent=value
+ el.style.fontSize=Math.min(3.45,93/Math.max(value.length,1))+'vw'
+}
+function position(x,y,angle){
+ const el=$('beam')
+ el.style.left=x+'%';el.style.top=y+'%';el.style.setProperty('--tilt',angle+'deg')
+}
+function preset(){position(...(body.classList.contains('night')?[53,48,-7]:[47,48,7]))}
+
 let current=''
 function update(name,artist,source,playing,image){
- $('title').textContent=name;$('artist').textContent=artist;$('source').textContent=source
+ demoMode=source.startsWith('Silent study');$('title').textContent=name;$('artist').textContent=artist;$('source').textContent=source
  body.classList.toggle('on',playing);$('play').textContent=playing?'Pause':'Play'
+ project(0)
  if(current!==(image||cover)){current=image||cover;for(let el of ['label','sleeve'])$(el).style.backgroundImage='url("'+current+'")'}
 }
 function suspend(v){$('spin').style.animationPlayState=v?'paused':''}
-function night(v){body.classList.toggle('night',v);$('scene').textContent=v?'Day':'Night'}
+function night(v){body.classList.toggle('night',v);preset();$('scene').textContent=v?'Day':'Night'}
 function backdrop(url){body.classList.toggle('custom',!!url);$('wall').style.backgroundImage=url?'url("'+url+'")':'none';$('photo').textContent=url?'Reset':'Backdrop'}
 function demo(on){update('After Light','Sarthak   /   Listening Room','Silent study   •   01',on,cover)}
 $('play').onclick=()=>demo(!body.classList.contains('on'))

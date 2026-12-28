@@ -1,3 +1,35 @@
 # Groove
 
-Silent desktop listening study. Open Groove.html for the preview. Run bash build.sh on an Apple Silicon Mac with Command Line Tools installed.
+A personal animated listening room for Sarthak. One procedural HTML scene powers a macOS menu bar app and a Windows tray app. The rotating sleeve label and static reflections are separate. The arm rests off the record when paused. The projected words in the silent demo are a calibration title.
+
+## Preview
+
+Open Groove.html locally. Pause, switch lighting, try a backdrop or use full screen. No audio. For live use, launch the native build. It starts in preview. Select a monitor and then Show on desktop (Mac) or Desktop / preview (Windows). Quit restores the desktop by removing Groove's window. It does not write wallpaper, startup or player settings. The Mac window uses the Core Graphics desktop level above wallpaper and below Finder icons. On Windows, Explorer must expose layered desktop icons or a compatible WorkerW. This integration depends on Explorer layout. Return to preview before changing monitors. Restart after Explorer restarts.
+
+## Playback and projection
+
+Select Spotify in the menu with the desktop client already playing. On Windows use the tray icon's right-click menu. Windows reads the system Spotify media session, including its thumbnail. On Mac allow Automation for the selected app. Spotify artwork loads only from the HTTPS i.scdn.co/image/ URL supplied by Spotify. Music uses local artwork bytes. No audio capture, playback control or music account credentials. Missing artwork uses the studio sleeve. No live lyric provider is bundled. Load your own authorized UTF-8 .lrc file for the current track, e.g. a timestamp [00:02.50] followed by text. Lines follow reported playback position including seeks, clear after 14 seconds and remain associated with the current track identity for this session. Projection up/down offsets are separate for day and night. Settings are session-only except daily update preference. No timed text appears in live mode without matching input.
+
+## Build
+
+- Mac with Apple Silicon, macOS 13+, Xcode Command Line Tools. Run `bash build.sh`. Open the printed Groove.app. Personal ad hoc signing only, no Developer ID or notarization. If a downloaded app is blocked, review and build from source locally.
+- Windows 10 build 19041+ x64 with WebView2 Runtime. Install .NET 8 SDK for source builds. Run `dotnet publish Windows/Groove.csproj -c Release -r win-x64 --self-contained true -o out`. Launch out/Groove.exe. For portable data, copy Preview.cmd beside it and run that launcher in a writable folder. Unsigned personal build.
+- Tests require Node 20+ and run with `node test.js`. Windows `Groove.exe --smoke` loads the scene invisibly, checks the shell and session presence, writes smoke.txt under %LOCALAPPDATA%/Groove (or %GROOVE_DATA%/Groove) and exits. No wallpaper attachment or playback changes.
+
+## Private releases
+
+Daily update checks are opt-in at launch and every 24 hours while open. Check for updates also works manually. Install the official GitHub CLI at its normal location under Program Files/GitHub CLI, /opt/homebrew/bin or /usr/local/bin and authenticate to github.com using a credential-store-backed account with read access to this private repository. Prefer a dedicated repository-scoped read-only credential where supported. Check gh auth status. Groove invokes gh api, never stores tokens, and does not need GitHub for playback. No published release, offline or unauthorized access may all report unavailable.
+
+Only stable vX.Y.Z releases newer than VERSION qualify. The menu offers a download after checking the exact platform filename and GitHub asset metadata. Review the private tag, owner and changes before accepting. Groove verifies size and SHA-256 before staging in Downloads (Mac) or Groove/Updates in the data folder (Windows). The digest guards against corruption. It does not independently authenticate the publisher. Trust depends on the private repo and GitHub access controls. Nothing downloaded is run automatically. Quit, expand the ZIP to a new directory and replace the app manually, retaining the old copy for rollback. No unsigned unattended installation.
+
+Pushes build and test both systems. To publish a reviewed release after successful CI, set VERSION to the next numeric version, for example:
+
+    echo 0.1.1 > VERSION
+    git add VERSION
+    git commit -m "Release 0.1.1"
+    git push origin main
+    # Wait for CI success
+    git tag v0.1.1
+    git push origin v0.1.1
+
+The private tag workflow rebuilds, checks both ZIP digests and version, and creates a release with archives and checksum files. Source pushes alone never replace installed builds. Never commit credentials, album art or lyric files.

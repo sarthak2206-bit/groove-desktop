@@ -3,3 +3,5 @@ GrooveBuild.*/
 *.sha256
 .DS_Store
 *.lrc
+**/bin/
+**/obj/
