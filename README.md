@@ -4,7 +4,7 @@ A personal animated listening room for Sarthak. One procedural HTML scene powers
 
 ## Preview
 
-Open Groove.html locally. Pause, switch lighting, try a backdrop or use full screen. No audio. For live use, launch the native build. It starts in preview. Select a monitor and then Show on desktop (Mac) or Desktop / preview (Windows). Quit restores the desktop by removing Groove's window. It does not write wallpaper, startup or player settings. The Mac window uses the Core Graphics desktop level above wallpaper and below Finder icons. On Windows, Explorer must expose layered desktop icons or a compatible WorkerW. This integration depends on Explorer layout. Return to preview before changing monitors. Restart after Explorer restarts.
+Open Groove.html locally. Pause, switch lighting, try a backdrop or use full screen. No audio. For live use, launch the native build. On Mac the app starts directly behind icons with mouse passthrough. Click ◉ in the menu bar for Hide wallpaper or Quit Groove. Reopening the running app also brings up the controls. Windows starts in preview. Select a monitor and then Desktop / preview in its tray menu. Quit restores the desktop by removing Groove's window. It does not write wallpaper, startup or player settings. The Mac window uses the Core Graphics desktop level above wallpaper and below Finder icons. On Windows, Explorer must expose layered desktop icons or a compatible WorkerW. This integration depends on Explorer layout. Return to preview before changing monitors. Restart after Explorer restarts.
 
 ## Playback and projection
 
@@ -24,14 +24,18 @@ Only stable vX.Y.Z releases newer than VERSION qualify. The menu offers a downlo
 
 Pushes build and test both systems. To publish a reviewed release after successful CI, set VERSION to the next numeric version, for example:
 
-    echo 0.1.1 > VERSION
+    echo 0.1.2 > VERSION
     git add VERSION
-    git commit -m "Release 0.1.1"
+    git commit -m "Release 0.1.2"
     git push origin main
     # Wait for CI success
-    git tag v0.1.1
-    git push origin v0.1.1
+    git tag v0.1.2
+    git push origin v0.1.2
 
 The private tag workflow rebuilds, checks both ZIP digests and version, and creates a release with archives and checksum files. Source pushes alone never replace installed builds. Never commit credentials, album art or lyric files.
 
 Alternatively run Groove from GitHub Actions on main, entering vX.Y.Z matching VERSION. The publish job creates a fresh tag only after both builds pass. Leave the field blank for build-only. Every release runs verify-release.js with read-only permissions against the live private release and checks the updater's selection, downloads, digests, and ZIP contents.
+
+A dedicated release/vX.Y.Z branch pointing to the exact main HEAD can also request a private release. Creating it starts the same two builds and only publishes if VERSION matches, the repo is private, and the tag is new. Ordinary main pushes never publish.
+
+For a Mac preflight run the built Groove.app/Contents/MacOS/Groove --wallpaper-test while the app is closed. This checks an invisible instance for full display coverage, placement below icons, click-through, and menu controls before exiting.

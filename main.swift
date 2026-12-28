@@ -99,6 +99,12 @@ final class Reader {
 final class ArtSession: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }
+final class WallpaperWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
 final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMenuDelegate {
     let updates = Updates()
     let images = URLSession(configuration:.ephemeral,delegate:ArtSession(),delegateQueue:nil)
@@ -108,16 +114,24 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
     let view = WKWebView(frame: .zero)
-    let window = NSWindow(contentRect: NSRect(x:0,y:0,width:960,height:600), styleMask: [.borderless], backing: .buffered, defer: false)
+    let window = WallpaperWindow(contentRect: NSRect(x:0,y:0,width:1,height:1), styleMask: [.borderless], backing: .buffered, defer: false)
     var reader = Reader()
     var source: Player?
-    var desktop = false, dark = false, spinning = true, ready = false
+    let smoke = CommandLine.arguments.contains("--wallpaper-test")
+    var dark = false, spinning = true, ready = false
     var display: NSNumber?
     var photo = "", previous = ""
     var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item.button?.title = "◉ Groove"
+        item.button?.title = "◉"
+        item.button?.toolTip = "Groove • Hide wallpaper or quit"
+        window.isRestorable = false
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.level = wallpaperLevel
+        window.animationBehavior = .none
+        if smoke { window.alphaValue = 0 }
         menu.delegate = self
         item.menu = menu
         window.contentView = view
@@ -133,19 +147,46 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         let t = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
         t.tolerance = 0.15
         timer = t
-        updates.start()
+        if smoke {
+            DispatchQueue.main.asyncAfter(deadline:.now()+1) { self.selfTest() }
+        } else { updates.start() }
     }
     func id(_ s: NSScreen) -> NSNumber? { s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }
+    var wallpaperLevel: NSWindow.Level {
+        NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
+    }
+    func safe(_ screen: NSScreen) -> Bool {
+        window.level == wallpaperLevel && wallpaperLevel.rawValue < Int(CGWindowLevelForKey(.desktopIconWindow)) &&
+        wallpaperLevel.rawValue < NSWindow.Level.normal.rawValue && window.ignoresMouseEvents &&
+        !window.canBecomeKey && !window.canBecomeMain && window.frame.equalTo(screen.frame)
+    }
     func place() {
         guard let s = NSScreen.screens.first(where: { id($0) == display }) ?? NSScreen.screens.first else { return }
         display = id(s)
-        window.level = desktop ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) + 1) : .normal
-        window.ignoresMouseEvents = desktop
-        let f = s.visibleFrame
-        let width = min(f.width * 0.85, f.height * 1.3)
-        let frame = NSRect(x:f.midX-width/2, y:f.midY-width/3.2,width:width,height:width/1.6)
-        window.setFrame(desktop ? s.frame : frame, display: true)
-        window.orderFrontRegardless()
+        window.ignoresMouseEvents = true
+        window.level = wallpaperLevel
+        window.setFrame(s.frame, display: true)
+        guard safe(s) else { window.orderOut(nil); return }
+        window.order(.above, relativeTo: 0)
+        if !safe(s) { window.orderOut(nil) }
+    }
+    func selfTest() {
+        guard let s = NSScreen.screens.first(where: { id($0) == display }), safe(s), window.isVisible,
+              window.alphaValue == 0, item.button != nil else { exit(2) }
+        menuNeedsUpdate(menu)
+        guard let hide = menu.item(withTitle:"Hide wallpaper"), let quitItem = menu.item(withTitle:"Quit Groove"),
+              quitItem.action == #selector(quit) else { exit(3) }
+        menu.performActionForItem(at:menu.index(of:hide))
+        guard !window.isVisible else { exit(4) }
+        toggle()
+        guard window.isVisible, safe(s) else { exit(5) }
+        print("Desktop-only check passed. Frame \(window.frame), level \(window.level.rawValue), icons \(CGWindowLevelForKey(.desktopIconWindow)), click-through \(window.ignoresMouseEvents), hide/show passed.")
+        fflush(stdout)
+        quit()
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        item.button?.performClick(nil)
+        return false
     }
     @objc func changed() { if window.isVisible { place() } }
     @objc func visibility() {
@@ -196,6 +237,10 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        add(window.isVisible ? "Hide wallpaper" : "Show wallpaper", #selector(toggle))
+        add("Quit Groove", #selector(quit))
+        menu.items.last?.keyEquivalent = "q"
+        menu.addItem(.separator())
         add("Silent study", #selector(selectPlayer(_:)), source == nil)
         if source == nil { add(spinning ? "Pause study" : "Resume study", #selector(toggleSpin)) }
         for p in [Player.music, .spotify] { add(p.title, #selector(selectPlayer(_:)), source == p, value:p.rawValue) }
@@ -210,12 +255,10 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         for (index,s) in NSScreen.screens.enumerated() {
             add("\(index + 1)   " + s.localizedName, #selector(screen(_:)), display == id(s), value:id(s))
         }
-        add("Show on desktop", #selector(layer), desktop)
-        add(window.isVisible ? "Hide Groove" : "Show Groove", #selector(toggle))
+
         menu.addItem(.separator())
         add("Daily update checks", #selector(automatic), updates.enabled)
         add(updates.status, #selector(checkNow))
-        add("Quit Groove", #selector(quit))
     }
     @objc func selectPlayer(_ entry: NSMenuItem) {
         source = Player(rawValue: entry.representedObject as? String ?? "")
@@ -255,7 +298,6 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     }
     @objc func reset() { photo = ""; run("backdrop('')") }
     @objc func screen(_ entry: NSMenuItem) { display = entry.representedObject as? NSNumber; place() }
-    @objc func layer() { desktop.toggle(); place() }
     @objc func toggle() { if window.isVisible { window.orderOut(nil) } else { place() } }
     @objc func automatic() { updates.enabled.toggle(); updates.start() }
     @objc func checkNow() { if updates.available != nil { updates.download() } else { updates.check(true) } }

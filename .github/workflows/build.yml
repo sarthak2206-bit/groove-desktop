@@ -58,7 +58,7 @@ jobs:
             Groove-*-win-x64.zip.sha256
           retention-days: 2
   publish:
-    if: github.event.repository.private && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != ''))
+    if: github.event.repository.private && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != ''))
     needs: [build, windows]
     permissions:
       contents: write
@@ -82,13 +82,14 @@ jobs:
           set -euo pipefail
           version=$(cat VERSION)
           tag="${REQUESTED_TAG:-$GITHUB_REF_NAME}"
+          tag="${tag#release/}"
           test "$tag" = "v$version"
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = private
           archive="Groove-$version-arm64.zip"
           sha256sum -c "$archive.sha256"
           win="Groove-$version-win-x64.zip"
           sha256sum -c "$win.sha256"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$GITHUB_REF" == refs/heads/release/v* ]]; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
             gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --jq '.ref, .object.sha'
           fi
