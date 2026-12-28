@@ -2,7 +2,7 @@ import AppKit
 import JavaScriptCore
 import CryptoKit
 
-enum UpdateFailure: Error { case access, invalid }
+enum UpdateFailure: Error { case access, invalid, unavailableCLI }
 
 struct Package {
     let file: String, id: Int, size: Int, digest: String, next: String
@@ -24,10 +24,26 @@ final class Updates {
         timer = Timer.scheduledTimer(withTimeInterval: 86400, repeats: true) { [weak self] _ in self?.check(false) }
     }
 
+    static func cli(home: String = NSHomeDirectory()) throws -> String {
+        let folder = URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Groove/GitHubCLI")
+        let binary = folder.appendingPathComponent("gh")
+        if FileManager.default.fileExists(atPath:binary.path) {
+            let manifest = folder.appendingPathComponent("gh.sha256")
+            guard binary.resolvingSymlinksInPath().path == binary.path,
+                  FileManager.default.isExecutableFile(atPath:binary.path),
+                  let checksum = try? String(contentsOf:manifest,encoding:.utf8).split(separator:" ").first,
+                  let data = try? Data(contentsOf:binary, options:.mappedIfSafe),
+                  SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined() == String(checksum)
+            else { throw UpdateFailure.invalid }
+            return binary.path
+        }
+        guard let existing = ["/opt/homebrew/bin/gh","/usr/local/bin/gh"].first(where: {FileManager.default.isExecutableFile(atPath:$0)}) else { throw UpdateFailure.unavailableCLI }
+        return existing
+    }
     // Keep authentication in GitHub CLI. No shell, token, user-supplied URL or downloaded script.
     static func api(_ endpoint: String, binary: Bool = false) throws -> Data {
         let p = Process(), pipe = Pipe()
-        guard let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].first(where: { FileManager.default.isExecutableFile(atPath:$0) }) else { throw UpdateFailure.access }
+        let gh = try cli()
         p.executableURL = URL(fileURLWithPath:gh)
         p.arguments = ["api","--hostname","github.com","repos/sarthak2206-bit/groove-desktop/" + endpoint]
         if binary { p.arguments! += ["-H","Accept: application/octet-stream"] }
@@ -76,8 +92,11 @@ final class Updates {
                 case .failure(let error):
                     self.status = "Update unavailable · Retry…"
                     if manual {
-                        self.notice((error as? UpdateFailure) == .invalid ? "Release metadata failed validation." :
-                          "Check GitHub CLI authentication, internet access and whether a private release exists.")
+                        switch error as? UpdateFailure {
+                        case .invalid: self.notice("GitHub CLI integrity or release metadata validation failed.")
+                        case .unavailableCLI: self.notice("Use install-gh.sh from the private Groove source to install GitHub CLI for this Mac user.")
+                        default: self.notice("Check GitHub CLI sign-in and access to the private Groove repository. See Private releases in README.")
+                        }
                     }
                 }
             }

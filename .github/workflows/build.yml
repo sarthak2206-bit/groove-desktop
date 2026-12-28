@@ -22,6 +22,26 @@ jobs:
           persist-credentials: false
       - run: node test.js
       - run: bash build.sh
+      - name: Test per-user GitHub CLI and integrity check on Apple Silicon
+        run: |
+          export HOME="$(mktemp -d /private/tmp/GrooveCLI.XXXXXXXX)"
+          bash install-gh.sh
+          xcrun swiftc -swift-version 5 Updates.swift check-cli.swift -o "$RUNNER_TEMP/check-cli"
+          "$RUNNER_TEMP/check-cli" "$HOME"
+          echo "CHECK_HOME=$HOME" >> "$GITHUB_ENV"
+      - name: Exercise private updater using the verified CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="$CHECK_HOME/Library/Application Support/Groove/GitHubCLI:$PATH"
+          test "$(command -v gh)" = "$CHECK_HOME/Library/Application Support/Groove/GitHubCLI/gh"
+          mkdir "$RUNNER_TEMP/readback"
+          cp release.js "$RUNNER_TEMP/readback/"
+          cd "$RUNNER_TEMP/readback"
+          gh api repos/sarthak2206-bit/groove-desktop/releases/latest > latest.json
+          node -e "const a=require('./release')(require('./latest.json'),'0.0.0'); if (!a?.id) throw Error('Missing Mac build'); console.log(a.id)" > asset.id
+          gh api "repos/sarthak2206-bit/groove-desktop/releases/assets/$(cat asset.id)" -H 'Accept: application/octet-stream' > build.zip
+          node -e "const a=require('./release')(require('./latest.json'),'0.0.0');const b=require('fs').readFileSync('build.zip');require('assert')(b.length===a.size && require('crypto').createHash('sha256').update(b).digest('hex')===a.digest); console.log(a.file,b.length,'bytes verified')"
       - uses: actions/upload-artifact@v4
         with:
           name: Groove-arm64

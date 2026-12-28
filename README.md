@@ -43,3 +43,9 @@ For a Mac preflight run the built Groove.app/Contents/MacOS/Groove --wallpaper-t
 ## Mac diagnostics
 
 Run the app with --spotify-check for up to five minutes of invisible, read-only metadata and cover checks on stdout. Use --verify-live for a normal wallpaper launch with ten minutes of diagnostic flags on stdout. The latter only writes a wallpaper image for testing when explicitly passed a private temporary directory matching /private/tmp/Groove-audit.XXXXXX as its last argument. Remove test files after review. Normal application launches write no snapshots or track logs.
+
+## Per-user GitHub CLI on Apple Silicon
+
+Run `bash install-gh.sh` once from the trusted Groove checkout. This installs the official arm64 release in ~/Library/Application Support/Groove/GitHubCLI after checking the official SHA-256 manifest and macOS code signature. It does not alter PATH or require Homebrew, sudo or a browser session. Existing installations are never overwritten. Groove checks the installed file against its local digest on each invocation. Standard Homebrew and /usr/local paths remain available when no private copy exists.
+
+For first-time GitHub access run `"$HOME/Library/Application Support/Groove/GitHubCLI/gh" auth login --web --hostname github.com --git-protocol https --skip-ssh-key` yourself. Decline changing Git credentials. Authorize only the intended account in GitHub, with the system Keychain available. GitHub CLI can fall back to plaintext storage if the Keychain is unavailable. Do not proceed if the Keychain is unavailable. Never send authentication codes or tokens in chat. Keep daily checks disabled until Check for Updates succeeds. No sign-in is required for the wallpaper itself.
