@@ -44,3 +44,22 @@ env.update('Second','Artist','Player',true,'')
 assert.equal(nodes.projection.textContent,'')
 assert.equal(select({...sample,assets:[{...asset,name:'Groove-0.10.0-win-x64.zip'}]},'0.1.0','win-x64').id,17)
 console.log('Projection sync, seeking, track change and Windows release selection passed')
+
+env.innerWidth=1920;env.innerHeight=1080
+for(const id of ['hardware','plate']) document.getElementById(id).removeAttribute=()=>{}
+document.getElementById('throw').appendChild=x=>nodes.throw.textContent=x.textContent
+env.setRoom('fixture')
+assert(classes.has('personal'))
+assert(nodes.tabletop.style.transform.startsWith('matrix3d('))
+assert.equal(nodes.jacket.style.display,'none')
+env.update('A','B','Spotify',true,'data:image/jpeg;base64,ab')
+assert.equal(nodes.sticker.style.backgroundImage,nodes.jacket.style.backgroundImage)
+assert(nodes.sticker.style.backgroundImage.includes('base64,ab'))
+env.importLRC('[00:00.00]Test')
+assert.equal(nodes.throw.textContent,'Test')
+env.update('C','B','Spotify',false,'')
+assert.equal(nodes.throw.textContent,'')
+assert.equal(nodes.sticker.style.display,'none')
+env.setRoom('')
+assert(!classes.has('personal'))
+console.log('Personal room theme, cover, projection reset and restore passed')

@@ -5,3 +5,11 @@ GrooveBuild.*/
 *.lrc
 **/bin/
 **/obj/
+
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.mp4
+personal/
+node_modules/

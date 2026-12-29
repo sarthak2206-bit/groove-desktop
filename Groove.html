@@ -66,6 +66,27 @@ button:hover,button:first-child{background:#ffe9cc21}
 #dust{z-index:1;opacity:.19}
 @media(max-aspect-ratio:1/1){#stage{font-size:min(1.38vw,.62vh);top:14vh}#plaster{height:30%}}
 @media(max-height:600px){nav{bottom:1vh}#stage{font-size:min(.81vw,.92vh)}}
+#personal{position:absolute;inset:0;overflow:hidden;background:#161311;pointer-events:none}
+#ambient{position:absolute;inset:-13%;background:center 54%/cover;filter:blur(6vw) brightness(.46) saturate(.75)}
+#portrait{width:675px;height:1200px;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--scale));overflow:hidden;box-shadow:0 0 80px #130a0388;isolation:isolate}
+#portrait>*{position:absolute;inset:0}
+#plate,#hardware{width:100%;height:100%}
+#hardware{clip-path:polygon(212px 617px,227px 639px,182px 685px,190px 693px,180px 696px,164px 708px,145px 706px,148px 695px,155px 688px,157px 678px)}
+#jacket,#tabletop,#throw{transform-origin:0 0}
+#jacket{width:600px;height:600px;background:center/cover;filter:brightness(.82) sepia(.14) blur(.85px);border-radius:7px;box-shadow:inset 2px 0 7px #fffa,inset -4px -4px 9px #0007}
+#jacket:after{content:"";position:absolute;inset:0;background:linear-gradient(120deg,#fff1,transparent 44%,#26100020)}
+#wire[hidden]{display:none}#wire{width:100%;height:100%}
+#tabletop{width:600px;height:600px}
+#vinyl{position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,#0001 0 2px,#ffffff04 3px 6px),conic-gradient(#aaa1,#1113,#0004,#aaa1,#0003,#0004,#aaa1);animation:rotate 1.8s linear infinite paused}
+.on #vinyl{animation-play-state:running}
+#sticker{position:absolute;inset:33%;border-radius:50%;background:center/cover;box-shadow:0 0 0 3px #ddd7;filter:brightness(.84) sepia(.18) blur(2px)}
+#axle{position:absolute;inset:48.5%;border-radius:50%;background:linear-gradient(90deg,#16100c,#ac9c88,#1f1713);box-shadow:0 4px 6px #000a}
+#throw{width:600px;height:300px;display:grid;place-items:center;mix-blend-mode:screen;text-align:center;color:#fff0cc;line-height:1.18;font-family:Georgia,serif;overflow-wrap:anywhere;filter:blur(.95px);text-shadow:0 0 8px #ffe2ab99,0 0 18px #ffce7e66;background:radial-gradient(ellipse,#ffdc932b,transparent 69%);mask-image:radial-gradient(ellipse,#000 28%,#000c 62%,transparent 78%)}
+#throw:empty{opacity:0}
+#throw span{max-width:79%}
+body.personal #room{opacity:0;visibility:hidden}
+body.personal.night #portrait{filter:brightness(.71) sepia(.15)}
+nav{z-index:10}
 </style>
 <body><div id=room><div id=wall></div><div id=plaster><div id=beam><span id=projection></span></div></div><canvas id=dust></canvas><div id=stage>
 <div id=sleeve></div>
@@ -74,7 +95,14 @@ button:hover,button:first-child{background:#ffe9cc21}
 <div class="round metal base"></div><div id=arm><div class=rod></div><div class=weight></div><div class=head></div></div><div class="round metal pivot"></div>
 <div class=brand>GROOVE</div><div class="round metal knob"></div><div class="round led"></div></div>
 <div id=info><div id=source></div><div id=title></div><div id=artist></div></div></div><div id=light></div></div>
-<nav><button id=play>Pause</button><button id=scene>Night</button><button id=photo>Backdrop</button><button id=full>Full screen</button></nav><input type=file hidden id=file accept="image/*">
+<div id=personal hidden><div id=ambient></div><div id=portrait>
+<img id=plate>
+<div id=jacket></div>
+<svg id=wire viewBox="0 0 675 1200"><path d="M34 531L105 388 Q110 378 116 388L184 503 Q187 507 178 508L37 532" fill="none" stroke="#120c09" stroke-width="3.2" stroke-linejoin="round" style="filter:drop-shadow(1px 2px 1px #14080577)"/></svg>
+<div id=tabletop><div id=vinyl><div id=sticker></div></div><div id=axle></div></div>
+<img id=hardware><div id=throw></div>
+</div></div>
+<input type=file hidden id=portraitFile accept="image/jpeg"><nav><button id=localRoom>My room</button><button id=play>Pause</button><button id=scene>Night</button><button id=photo>Backdrop</button><button id=full>Full screen</button></nav><input type=file hidden id=file accept="image/*">
 <script>
 const $=id=>document.getElementById(id),body=document.body
 let seed=715
@@ -105,6 +133,7 @@ for(let j=0;j<5;j++){
  for(let x=0;x<=900;x++){n=.993*n+rand()*4-2;art.lineTo(x,480+j*79+n+84*Math.sin(x*.005+j*2)+20*Math.sin(x*.013+j))}
  art.lineTo(900,900);art.fill()
 }
+const studyPrint=art.canvas.toDataURL('image/jpeg',.94)
 art.fillStyle='#262522';art.font='80px Georgia';art.fillText('After Light',52,120);art.font='20px Arial';art.fillText('S A R T H A K    /    0 1',58,172)
 for(let i=0;i<150000;i++){art.fillStyle=rand()>.5?'#fff2':'#0002';art.fillRect(rand()*900,rand()*900,2,2)}
 const cover=art.canvas.toDataURL('image/jpeg',.94)
@@ -126,24 +155,27 @@ function identity(){return JSON.stringify([$('source').textContent,$('title').te
 function project(time){
  const line=synced===identity()?lines.filter(row=>row[0]<=time).pop():null
  const value=line && time-line[0]<14 ? line[1] : demoMode && !lines.length ? 'Light study   /   01' : ''
+ illuminate(value)
  const el=$('projection')
  if(el.textContent!==value)el.textContent=value
  el.style.fontSize=Math.min(3.45,93/Math.max(value.length,1))+'vw'
 }
 function position(x,y,angle){
+ if(body.classList.contains("personal"))aimPortrait(y)
  const el=$('beam')
  el.style.left=x+'%';el.style.top=y+'%';el.style.setProperty('--tilt',angle+'deg')
 }
 function preset(){position(...(body.classList.contains('night')?[53,48,-7]:[47,48,7]))}
 
-let current=''
+let current='',latestArt=''
 function update(name,artist,source,playing,image){
  demoMode=source.startsWith('Silent study');$('title').textContent=name;$('artist').textContent=artist;$('source').textContent=source
  body.classList.toggle('on',playing);$('play').textContent=playing?'Pause':'Play'
  project(0)
+ latestArt=image||"";dress(latestArt)
  if(current!==(image||cover)){current=image||cover;for(let el of ['label','sleeve'])$(el).style.backgroundImage='url("'+current+'")'}
 }
-function suspend(v){$('spin').style.animationPlayState=v?'paused':''}
+function suspend(v){$('vinyl').style.animationPlayState=v?'paused':'';$('spin').style.animationPlayState=v?'paused':''}
 function night(v){body.classList.toggle('night',v);preset();$('scene').textContent=v?'Day':'Night'}
 function backdrop(url){body.classList.toggle('custom',!!url);$('wall').style.backgroundImage=url?'url("'+url+'")':'none';$('photo').textContent=url?'Reset':'Backdrop'}
 function demo(on){update('After Light','Sarthak   /   Listening Room','Silent study   •   01',on,cover)}
@@ -153,6 +185,81 @@ $('photo').onclick=()=>body.classList.contains('custom')?backdrop(''):$('file').
 $('file').onchange=e=>{const f=e.target.files[0];if(f){backdrop(URL.createObjectURL(f));e.target.value=''}}
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 document.onfullscreenchange=()=>$('full').textContent=document.fullscreenElement?'Exit':'Full screen'
+
+
+// Map a rectangular texture to four measured image points, clockwise from top left.
+function plane(id,w,h,[[a,b],[c,d],[e,f],[g,k]]){
+ const u=c-e,v=g-e,r=d-f,s=k-f,x=a-c+e-g,y=b-d+f-k
+ const p=(x*s-y*v)/(u*s-v*r), q=(u*y-r*x)/(u*s-v*r)
+ const matrix=[(c*(1+p)-a)/w,(d*(1+p)-b)/w,0,p/w,
+               (g*(1+q)-a)/h,(k*(1+q)-b)/h,0,q/h,0,0,1,0,a,b,0,1]
+ $(id).style.transform='matrix3d('+matrix.join(',')+')'
+}
+function scalePortrait(){
+ $('portrait').style.setProperty('--scale',Math.min(innerWidth/675,innerHeight/1200))
+}
+function aimPortrait(y){
+ const t=1.9*(y-48)
+ plane('throw',600,300,[[383,54+t],[685,100+t],[681,268+t],[380,208+t]])
+}
+function illuminate(value){
+ if(!body.classList.contains('personal'))return
+ const el=$('throw')
+ if(el.textContent===value)return
+ el.textContent=''
+ if(!value)return
+ const words=document.createElement('span')
+ words.textContent=value
+ el.appendChild(words)
+ let size=54
+ do{el.style.fontSize=size--+'px'}while(size>5 && words.offsetHeight>192)
+}
+let roomArtwork=''
+function dress(url){
+ if(!body.classList.contains('personal')||url===roomArtwork)return
+ roomArtwork=url
+ if(demoMode&&url===cover)url=studyPrint
+ for(const id of ['jacket','wire','sticker'])$(id).style.display=url?'':'none'
+ for(const id of ['jacket','sticker'])$(id).style.backgroundImage=url?'url("'+url+'")':'none'
+}
+function setRoom(url){
+ const enabled=!!url
+ body.classList.toggle('personal',enabled)
+ $('personal').hidden=!enabled
+ $('localRoom').textContent=enabled?'Studio':'My room'
+ for(const id of ['plate','hardware']) enabled ? $(id).src=url : $(id).removeAttribute('src')
+ $('ambient').style.backgroundImage=enabled?'url("'+url+'")':'none'
+ roomArtwork=null
+ if(!enabled){
+   for(const id of ['jacket','sticker'])$(id).style.backgroundImage='none'
+   return
+ }
+ scalePortrait()
+ plane('jacket',600,600,[[-51,249],[235,216],[231,498],[-50,548]])
+ plane('tabletop',600,600,[[-10,645],[211,637],[232,744],[-27,753]])
+ aimPortrait(48)
+ dress(latestArt)
+ illuminate($('projection').textContent)
+}
+if(typeof window!=='undefined'){
+ window.addEventListener('resize',scalePortrait)
+ $('localRoom').onclick=()=>body.classList.contains('personal')?setRoom(''):$('portraitFile').click()
+ $('portraitFile').onchange=e=>{
+   const file=e.target.files[0]
+   if(!file)return
+   if(file.size>10000000||file.type!=='image/jpeg'){e.target.value='';return}
+   const reader=new FileReader()
+   reader.onload=async()=>{
+     const check=new Image()
+     check.src=reader.result
+     await check.decode()
+     if(check.naturalWidth===1152&&check.naturalHeight===2048)setRoom(reader.result)
+     else alert('Choose the original 1152 × 2048 room JPEG.')
+   }
+   reader.readAsDataURL(file)
+   e.target.value=''
+ }
+}
 
 if(location.hash.includes('native'))document.querySelector('nav').style.display='none'
 night(location.hash.includes('night'));demo(true)

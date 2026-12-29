@@ -138,7 +138,7 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     let smoke = CommandLine.arguments.contains("--wallpaper-test")
     var dark = false, spinning = true, ready = false
     var display: NSNumber?
-    var photo = "", previous = ""
+    var photo = "", previous = "", roomImage = ""
     var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -221,6 +221,7 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         run("night(\(dark));backdrop(\(js(photo)))")
+        if !roomImage.isEmpty { run("setRoom(\(js(roomImage)))") }
         if source == nil { run("demo(\(spinning))") }
         else { run("update('Connecting…','','Spotify',false,'')") }
         if !smoke && !probe {
@@ -310,6 +311,7 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         if source == nil { add(spinning ? "Pause study" : "Resume study", #selector(toggleSpin)) }
         for p in [Player.music, .spotify] { add(p.title, #selector(selectPlayer(_:)), source == p, value:p.rawValue) }
         menu.addItem(.separator())
+        add(roomImage.isEmpty ? "My room · choose original portrait…" : "Return to studio", #selector(changeRoom))
         add("Night lighting", #selector(light), dark)
         add("Load synced lyrics for current track…", #selector(lyrics))
         add("Move projection up", #selector(shift(_:)), value:-5)
@@ -353,6 +355,24 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         guard panel.runModal() == .OK, original == reader.key, let url = panel.url, url.pathExtension.lowercased() == "lrc",
               let text = try? String(contentsOf:url,encoding:.utf8), text.utf8.count < 500000 else { return }
         run("importLRC(\(js(text)));project(\(seconds))")
+    }
+    @objc func changeRoom() {
+        if roomImage.isEmpty {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.jpeg]
+            NSApp.activate(ignoringOtherApps:true)
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            guard let bytes = try? Data(contentsOf:url,options:.mappedIfSafe), bytes.count < 10000000,
+                  let image = NSBitmapImageRep(data:bytes), image.pixelsWide == 1152, image.pixelsHigh == 2048 else {
+                let alert = NSAlert()
+                alert.messageText = "Select the original 1152 × 2048 room JPEG."
+                alert.runModal()
+                return
+            }
+            roomImage = "data:image/jpeg;base64," + bytes.base64EncodedString()
+        } else { roomImage = "" }
+        run("setRoom(\(js(roomImage)))")
+        aim()
     }
     @objc func choose() {
         let panel = NSOpenPanel()

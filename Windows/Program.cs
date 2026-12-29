@@ -108,6 +108,8 @@ sealed class Groove : Form {
         Add("Spotify",async ()=>{ live=true;last="";await Poll(); });
         Add("Silent study",()=>{live=false;_=Run("demo(true)");spinning=true;});
         Add("Pause / resume study",()=>{if(!live){spinning=!spinning;_=Run($"demo({J(spinning)})");}});
+        Add("My room · choose original portrait…",()=>Choose(false,true));
+        Add("Return to studio",()=>_=Run("setRoom('')"));
         Add("Day / night",()=>{dark=!dark;_=Run($"night({J(dark)})");Aim(0);});
         Add("Load timed lyrics…",()=>Choose(true));
         Add("Projection up",()=>Aim(-5));
@@ -155,13 +157,18 @@ sealed class Groove : Form {
         shift[i]=Math.Clamp(shift[i]+delta,-26,26);
         _=Run($"position({(dark?53:47)},{48+shift[i]},{(dark?-7:7)})");
     }
-    async void Choose(bool lyrics){
-        using var file=new OpenFileDialog{Filter=lyrics?"Synced lyrics|*.lrc":"Image|*.jpg;*.jpeg;*.png"};
+    async void Choose(bool lyrics,bool room=false){
+        using var file=new OpenFileDialog{Filter=room?"Room portrait|*.jpg;*.jpeg":lyrics?"Synced lyrics|*.lrc":"Image|*.jpg;*.jpeg;*.png"};
         var key=last;
         if(file.ShowDialog()!=DialogResult.OK||key!=last)return;
         try{
             if(new FileInfo(file.FileName).Length>(lyrics?500000:10000000)) throw new Exception("File too large.");
-            if(lyrics)await Run($"importLRC({J(File.ReadAllText(file.FileName))});project({J(time)})");
+            if(room){
+                using var image=Image.FromFile(file.FileName);
+                if(image.Width!=1152 || image.Height!=2048)throw new Exception("Select the original 1152 × 2048 room JPEG.");
+                await Run($"setRoom('data:image/jpeg;base64,{Convert.ToBase64String(File.ReadAllBytes(file.FileName))}')");
+                Aim(0);
+            }else if(lyrics)await Run($"importLRC({J(File.ReadAllText(file.FileName))});project({J(time)})");
             else await Run($"backdrop('data:image/{(file.FileName.EndsWith(".png",StringComparison.OrdinalIgnoreCase)?"png":"jpeg")};base64,{Convert.ToBase64String(File.ReadAllBytes(file.FileName))}')");
         }catch(Exception e){MessageBox.Show(e.Message);}
     }
