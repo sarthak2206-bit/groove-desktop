@@ -30,13 +30,13 @@ The private CI fixture exercises the actual 0.1.2 archives with a simulated 0.1.
 
 Pushes build and test both systems. To publish a reviewed release after successful CI, set VERSION to the next numeric version, for example:
 
-    echo 0.1.3 > VERSION
+    echo 0.1.4 > VERSION
     git add VERSION
-    git commit -m "Release 0.1.3"
+    git commit -m "Release 0.1.4"
     git push origin main
     # Wait for CI success
-    git tag v0.1.3
-    git push origin v0.1.3
+    git tag v0.1.4
+    git push origin v0.1.4
 
 The private tag workflow rebuilds, checks both ZIP digests and version, and creates a release with archives and checksum files. Source pushes alone never replace installed builds. Never commit credentials, album art or lyric files.
 
