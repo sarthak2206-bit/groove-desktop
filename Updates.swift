@@ -9,13 +9,26 @@ struct Package {
 }
 
 final class Updates {
+    private let preferences: UserDefaults
+    private let detect: () throws -> Package?
+    private let folder: () throws -> URL
+    private let retrieve: (Package) throws -> Data
+    init(preferences:UserDefaults = .standard,
+         detect:@escaping () throws -> Package? = Updates.latest,
+         folder:@escaping () throws -> URL = Updates.root,
+         retrieve:@escaping (Package) throws -> Data = { try Updates.api("releases/assets/\($0.id)",binary:true) }) {
+        self.preferences = preferences
+        self.detect = detect
+        self.folder = folder
+        self.retrieve = retrieve
+    }
     var busy = false
     var staged: URL?
     var status = "Check for Updates…"
     var timer: Timer?
     var enabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "stageReleasesV1") }
-        set { UserDefaults.standard.set(newValue, forKey: "stageReleasesV1") }
+        get { preferences.bool(forKey: "stageReleasesV1") }
+        set { preferences.set(newValue, forKey: "stageReleasesV1") }
     }
     func start() {
         timer?.invalidate()
@@ -126,7 +139,7 @@ final class Updates {
         status = "Checking private releases…"
         DispatchQueue.global(qos:.utility).async {
             do {
-                guard let pkg = try Updates.latest() else {
+                guard let pkg = try self.detect() else {
                     DispatchQueue.main.async {
                         self.busy = false
                         self.staged = nil
@@ -144,8 +157,8 @@ final class Updates {
                     self.status = "Verifying download · \(pkg.next)"
                     DispatchQueue.global(qos:.utility).async {
                         do {
-                            let file = try Updates.stage(pkg,root:Updates.root(),consent:{manual || self.enabled}) {
-                                try Updates.api("releases/assets/\(pkg.id)",binary:true)
+                            let file = try Updates.stage(pkg,root:self.folder(),consent:{manual || self.enabled}) {
+                                try self.retrieve(pkg)
                             }
                             DispatchQueue.main.async {
                                 self.busy = false

@@ -10,6 +10,41 @@ import Foundation
         precondition(current == nil)
         let pkg = try Updates.select(release,"0.1.1",js)!
         precondition(pkg.next == "0.1.2" && pkg.file == "Groove-0.1.2-arm64.zip")
+        // Invoke the actual startup and scheduled-check path in an isolated preferences domain.
+        let domain = "groove.ci." + UUID().uuidString
+        let prefs = UserDefaults(suiteName:domain)!
+        defer { prefs.removePersistentDomain(forName:domain) }
+        let startup = here.appendingPathComponent("startup")
+        var gets = 0, requests = 0
+        let app = Updates(preferences:prefs,detect:{
+            requests += 1
+            return try Updates.select(release,"0.1.1",js)
+        },folder:{startup},retrieve:{ asset in
+            precondition(asset.id == pkg.id)
+            gets += 1
+            return bytes
+        })
+        func waitForIdle() {
+            let timeout = Date().addingTimeInterval(10)
+            while app.busy && Date() < timeout { RunLoop.main.run(until:Date().addingTimeInterval(0.02)) }
+            precondition(!app.busy)
+        }
+        prefs.set(true,forKey:"checkReleases")
+        app.start()
+        precondition(!app.enabled && !app.busy && requests == 0)
+        app.enabled = true
+        app.start()
+        app.check(false)
+        waitForIdle()
+        precondition(requests == 1 && gets == 1 && app.staged?.lastPathComponent == pkg.file)
+        app.timer!.fire()
+        waitForIdle()
+        precondition(requests == 2 && gets == 1)
+        app.enabled = false
+        app.start()
+        app.check(false)
+        precondition(!app.busy && requests == 2)
+        print("Updates.start: old check-only consent ignored, opt-in auto-staged, simultaneous trigger coalesced, timer reused ZIP, opt-out stopped requests.")
         var opted = false, count = 0
         func run() throws -> URL? {
             try Updates.stage(pkg,root:root,consent:{opted}) { count += 1; return bytes }
