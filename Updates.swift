@@ -10,12 +10,12 @@ struct Package {
 
 final class Updates {
     var busy = false
-    var available: Package?
+    var staged: URL?
     var status = "Check for Updates…"
     var timer: Timer?
     var enabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "checkReleases") }
-        set { UserDefaults.standard.set(newValue, forKey: "checkReleases") }
+        get { UserDefaults.standard.bool(forKey: "stageReleasesV1") }
+        set { UserDefaults.standard.set(newValue, forKey: "stageReleasesV1") }
     }
     func start() {
         timer?.invalidate()
@@ -50,11 +50,17 @@ final class Updates {
     }
     // Keep authentication in GitHub CLI. No shell, token, user-supplied URL or downloaded script.
     static func api(_ endpoint: String, binary: Bool = false) throws -> Data {
+        let source = try command(["auth","status","--active","--hostname","github.com","--json","hosts","--jq",".hosts[\"github.com\"][] | select(.active) | .tokenSource"])
+        guard String(decoding:source, as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines) == "keyring" else { throw UpdateFailure.access }
+        var args = ["api","--hostname","github.com","repos/sarthak2206-bit/groove-desktop/" + endpoint]
+        if binary { args += ["-H","Accept: application/octet-stream"] }
+        return try command(args)
+    }
+    private static func command(_ args: [String]) throws -> Data {
         let p = Process(), pipe = Pipe()
         let gh = try cli()
         p.executableURL = URL(fileURLWithPath:gh)
-        p.arguments = ["api","--hostname","github.com","repos/sarthak2206-bit/groove-desktop/" + endpoint]
-        if binary { p.arguments! += ["-H","Accept: application/octet-stream"] }
+        p.arguments = args
         p.environment = ["HOME":NSHomeDirectory(),"PATH":"/usr/bin:/bin","GH_PROMPT_DISABLED":"1","GH_NO_UPDATE_NOTIFIER":"1"]
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
@@ -67,10 +73,12 @@ final class Updates {
         return data
     }
     static func latest() throws -> Package? {
-        let response = try api("releases/latest")
-        guard let obj = try JSONSerialization.jsonObject(with: response) as? [String:Any],
-              let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-              let url = Bundle.main.url(forResource:"release", withExtension:"js"),
+        guard let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+              let url = Bundle.main.url(forResource:"release", withExtension:"js") else { throw UpdateFailure.invalid }
+        return try select(api("releases/latest"), version, url)
+    }
+    static func select(_ response:Data, _ version:String, _ url:URL) throws -> Package? {
+        guard let obj = try JSONSerialization.jsonObject(with:response) as? [String:Any],
               let context = JSContext() else { throw UpdateFailure.invalid }
         context.evaluateScript(try String(contentsOf:url, encoding:.utf8))
         guard let result = context.objectForKeyedSubscript("selectRelease")?.call(withArguments:[obj,version]),
@@ -81,34 +89,96 @@ final class Updates {
               let next = row["next"] as? String else { throw UpdateFailure.invalid }
         return Package(file:name,id:id,size:count,digest:hash,next:next)
     }
-    func check(_ manual: Bool) {
-        guard !busy else { return }
+    static func stage(_ package:Package, root:URL, consent:()->Bool, fetch:() throws ->Data) throws -> URL? {
+        guard consent() else { return nil }
+        let fm = FileManager.default
+        let directory = root.appendingPathComponent(package.digest)
+        try fm.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let file = directory.appendingPathComponent(package.file)
+        func verify(_ data:Data) -> Bool {
+            data.count == package.size && data.starts(with:[0x50,0x4b,3,4]) &&
+            SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined() == package.digest
+        }
+        if fm.fileExists(atPath:file.path) {
+            let attrs = try fm.attributesOfItem(atPath:file.path)
+            guard (attrs[.type] as? FileAttributeType) == .typeRegular else { throw UpdateFailure.invalid }
+            if verify(try Data(contentsOf:file)) { return file }
+            try fm.moveItem(at:file,to:directory.appendingPathComponent("damaged-"+UUID().uuidString))
+        }
+        let bytes = try fetch()
+        guard verify(bytes) else { throw UpdateFailure.invalid }
+        guard consent() else { return nil }
+        let temp = directory.appendingPathComponent(UUID().uuidString + ".part")
+        defer { try? fm.removeItem(at:temp) }
+        try bytes.write(to:temp,options:.withoutOverwriting)
+        guard verify(try Data(contentsOf:temp)), consent() else { throw UpdateFailure.invalid }
+        try fm.moveItem(at:temp,to:file)
+        return file
+    }
+
+    static func root() throws -> URL {
+        try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+            .appendingPathComponent("Groove/Updates")
+    }
+    func check(_ manual:Bool) {
+        guard !busy, manual || enabled else { return }
         busy = true
-        status = "Checking releases…"
+        status = "Checking private releases…"
         DispatchQueue.global(qos:.utility).async {
-            let result = Result { try Updates.latest() }
-            DispatchQueue.main.async {
-                self.busy = false
-                self.available = nil
-                switch result {
-                case .success(let package):
-                    self.available = package
-                    self.status = package.map { "Download Groove \($0.next)…" } ?? "Up to date · Check again"
-                    if manual {
-                        if package != nil { self.download() } else { self.notice("Groove is up to date.") }
+            do {
+                guard let pkg = try Updates.latest() else {
+                    DispatchQueue.main.async {
+                        self.busy = false
+                        self.staged = nil
+                        self.status = "Up to date · Check again"
+                        if manual { self.notice("Groove is up to date.") }
                     }
-                case .failure(let error):
-                    self.status = "Update unavailable · Retry…"
-                    if manual {
-                        switch error as? UpdateFailure {
-                        case .invalid: self.notice("GitHub CLI integrity or release metadata validation failed.")
-                        case .unavailableCLI: self.notice("Use install-gh.sh from the private Groove source to install GitHub CLI for this Mac user.")
-                        default: self.notice("Check GitHub CLI sign-in and access to the private Groove repository. See Private releases in README.")
-                        }
+                    return
+                }
+                DispatchQueue.main.async {
+                    if manual && !self.enabled && !self.confirm(pkg) {
+                        self.busy = false
+                        self.status = "Groove \(pkg.next) available · Check again"
+                        return
                     }
+                    self.status = "Verifying download · \(pkg.next)"
+                    DispatchQueue.global(qos:.utility).async {
+                        do {
+                            let file = try Updates.stage(pkg,root:Updates.root(),consent:{manual || self.enabled}) {
+                                try Updates.api("releases/assets/\(pkg.id)",binary:true)
+                            }
+                            DispatchQueue.main.async {
+                                self.busy = false
+                                self.staged = file
+                                self.status = file == nil ? "Check for Updates…" : "Groove \(pkg.next) ready · Check again"
+                                if manual, file != nil { self.reveal() }
+                            }
+                        } catch { self.failed(error,manual) }
+                    }
+                }
+            } catch { self.failed(error,manual) }
+        }
+    }
+    func failed(_ error:Error,_ manual:Bool) {
+        DispatchQueue.main.async {
+            self.busy = false
+            self.staged = nil
+            self.status = "Update unavailable · Retry…"
+            if manual {
+                switch error as? UpdateFailure {
+                case .invalid: self.notice("GitHub CLI, metadata or archive failed integrity checks.")
+                case .unavailableCLI: self.notice("Use install-gh.sh from the private source to install GitHub CLI for this account.")
+                default: self.notice("Check GitHub CLI sign-in via Keychain, repository access, network and free space. No installation occurred.")
                 }
             }
         }
+    }
+    func confirm(_ pkg:Package) -> Bool {
+        let dialog = NSAlert()
+        dialog.messageText = "Download Groove \(pkg.next) for review?"
+        dialog.addButton(withTitle:"Download")
+        dialog.addButton(withTitle:"Cancel")
+        return dialog.runModal() == .alertFirstButtonReturn
     }
     func notice(_ message:String) {
         NSApp.activate(ignoringOtherApps:true)
@@ -116,39 +186,16 @@ final class Updates {
         alert.messageText = message
         alert.runModal()
     }
-    func download() {
-        guard !busy, let pkg = available else { return }
-        let a = NSAlert()
-        a.messageText = "Download Groove \(pkg.next)?"
-        a.informativeText = "Check the private release in GitHub first. The archive will be verified against GitHub’s SHA-256 digest. This personal build is ad hoc signed and requires manual installation."
-        a.addButton(withTitle:"Download")
-        a.addButton(withTitle:"Cancel")
-        a.addButton(withTitle:"View release")
-        NSApp.activate(ignoringOtherApps:true)
-        let answer = a.runModal()
-        if answer == .alertThirdButtonReturn {
-            NSWorkspace.shared.open(URL(string:"https://github.com/sarthak2206-bit/groove-desktop/releases/tag/v" + pkg.next)!)
+    func reveal() {
+        guard let url = staged, !busy else { return }
+        guard let bytes = try? Data(contentsOf:url),
+              SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined() == url.deletingLastPathComponent().lastPathComponent else {
+            staged = nil
+            status = "Archive missing or changed · Retry…"
+            notice("Choose Check for Updates to repair the download.")
+            return
         }
-        guard answer == .alertFirstButtonReturn else { return }
-        busy = true
-        DispatchQueue.global(qos:.utility).async {
-            do {
-                let bytes = try Updates.api("releases/assets/\(pkg.id)",binary:true)
-                guard bytes.count == pkg.size, SHA256.hash(data:bytes).map({ String(format:"%02x",$0) }).joined() == pkg.digest else { throw UpdateFailure.invalid }
-                let root = try FileManager.default.url(for:.downloadsDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-                let url = root.appendingPathComponent(pkg.file)
-                try bytes.write(to:url, options:.withoutOverwriting)
-                DispatchQueue.main.async {
-                    self.busy = false
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
-                    self.notice("Verified download. Quit Groove, expand the ZIP, then replace Groove.app in Applications after reviewing the release. Keep the old copy for rollback.")
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self.busy = false
-                    self.notice("Could not stage the update. Check access, archive integrity and whether this ZIP already exists in Downloads.")
-                }
-            }
-        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        notice("Review the private release and verify its checksum. Quit Groove, expand the ZIP separately, and keep the old app as a backup before replacing it. If launch fails, restore the backup. This personal build is ad hoc signed.")
     }
 }

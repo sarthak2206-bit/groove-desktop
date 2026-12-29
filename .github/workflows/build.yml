@@ -42,6 +42,16 @@ jobs:
           node -e "const a=require('./release')(require('./latest.json'),'0.0.0'); if (!a?.id) throw Error('Missing Mac build'); console.log(a.id)" > asset.id
           gh api "repos/sarthak2206-bit/groove-desktop/releases/assets/$(cat asset.id)" -H 'Accept: application/octet-stream' > build.zip
           node -e "const a=require('./release')(require('./latest.json'),'0.0.0');const b=require('fs').readFileSync('build.zip');require('assert')(b.length===a.size && require('crypto').createHash('sha256').update(b).digest('hex')===a.digest); console.log(a.file,b.length,'bytes verified')"
+      - name: Verify Mac staging with approved private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          xcrun swiftc -swift-version 5 Updates.swift Tests/stage.swift -o "$RUNNER_TEMP/test-stage"
+          dir=$(node Tests/approved.js arm64)
+          cd "$dir"
+          "$RUNNER_TEMP/test-stage"
+          ditto -x -k approved.zip unpacked
+          codesign --verify --strict --deep unpacked/Groove.app
       - uses: actions/upload-artifact@v4
         with:
           name: Groove-arm64
@@ -60,6 +70,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Verify Windows staging with approved private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $project = (Resolve-Path Tests/Windows.csproj).Path
+          $dir = node Tests/approved.js win-x64
+          if ($LASTEXITCODE -ne 0) { throw "fixture failed" }
+          Set-Location $dir
+          dotnet run --project $project
       - run: |
           $version = (Get-Content VERSION -Raw).Trim()
           dotnet publish Windows/Groove.csproj -r win-x64 -c Release --self-contained true -o out

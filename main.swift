@@ -322,7 +322,8 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
         }
 
         menu.addItem(.separator())
-        add("Daily update checks", #selector(automatic), updates.enabled)
+        add("Automatically check and download daily", #selector(automatic), updates.enabled)
+        if updates.staged != nil { add("Show verified update in Finder…", #selector(revealUpdate)) }
         add(updates.status, #selector(checkNow))
     }
     @objc func selectPlayer(_ entry: NSMenuItem) {
@@ -366,7 +367,8 @@ final class Groove: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSMen
     @objc func screen(_ entry: NSMenuItem) { display = entry.representedObject as? NSNumber; place() }
     @objc func toggle() { if window.isVisible { window.orderOut(nil) } else { place() } }
     @objc func automatic() { updates.enabled.toggle(); updates.start() }
-    @objc func checkNow() { if updates.available != nil { updates.download() } else { updates.check(true) } }
+    @objc func revealUpdate() { updates.reveal() }
+    @objc func checkNow() { updates.check(true) }
     @objc func quit() { NSApp.terminate(nil) }
 }
 

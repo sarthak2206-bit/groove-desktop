@@ -93,7 +93,7 @@ sealed class Groove : Form {
                 MenuSetup();
                 timer.Tick+=async (_,_)=>await Poll();
                 timer.Start();
-                if(File.Exists(Path.Combine(data,"daily"))) _=Check(false);
+                if(File.Exists(Path.Combine(data,"stage-daily-v1"))) _=Check(false);
             } catch(Exception e) {
                 if(smoke) File.WriteAllText(Path.Combine(data,"smoke.txt"),e.Message);
                 else MessageBox.Show(e.Message,"Groove");
@@ -116,13 +116,14 @@ sealed class Groove : Form {
         Add("Reset background",()=>_=Run("backdrop('')"));
         foreach(var s in Screen.AllScreens) Add("Display · "+s.DeviceName,()=>{display=s;Place(desktop);});
         Add("Desktop / preview",()=>Place(!desktop));
-        var daily=Path.Combine(data,"daily");
-        var auto=new ToolStripMenuItem("Daily update checks"){CheckOnClick=true,Checked=File.Exists(daily)};
+        var daily=Path.Combine(data,"stage-daily-v1");
+        var auto=new ToolStripMenuItem("Automatically check and download daily"){CheckOnClick=true,Checked=File.Exists(daily)};
         auto.Click+=(_,_)=>{if(auto.Checked){File.WriteAllText(daily,"on");_=Check(false);}else File.Delete(daily);};
         menu.Items.Add(auto);
         var clock=new System.Windows.Forms.Timer{Interval=86400000};
         clock.Tick+=(_,_)=>{if(auto.Checked)_=Check(false);};
         clock.Start(); FormClosed+=(_,_)=>clock.Dispose();
+        Add("Show verified update…",async ()=>await Reveal());
         Add("Check for updates…",async ()=>await Check(true));
         Add("Quit Groove",Close);
         tray.ContextMenuStrip=menu;tray.Visible=true;
@@ -197,13 +198,20 @@ sealed class Groove : Form {
         finally{busy=false;}
     }
     bool checking;
+    string? staged;
     async Task<byte[]> Fetch(string endpoint,bool binary=false){
+        var source=await Command(new[]{"auth","status","--active","--hostname","github.com","--json","hosts","--jq",".hosts[\"github.com\"][] | select(.active) | .tokenSource"});
+        if(System.Text.Encoding.UTF8.GetString(source).Trim()!="keyring")throw new UnauthorizedAccessException();
+        var args=new List<string>{"api","--hostname","github.com","repos/sarthak2206-bit/groove-desktop/releases/"+endpoint};
+        if(binary)args.AddRange(new[]{"-H","Accept: application/octet-stream"});
+        return await Command(args);
+    }
+    async Task<byte[]> Command(IEnumerable<string> args){
         var gh=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"GitHub CLI","gh.exe");
         var info=new System.Diagnostics.ProcessStartInfo(gh){CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardInput=true};
-        info.ArgumentList.Add("api");
-        info.ArgumentList.Add("--hostname");info.ArgumentList.Add("github.com");
-        info.ArgumentList.Add("repos/sarthak2206-bit/groove-desktop/releases/"+endpoint);
-        if(binary){info.ArgumentList.Add("-H");info.ArgumentList.Add("Accept: application/octet-stream");}
+        foreach(var arg in args)info.ArgumentList.Add(arg);
+        foreach(var key in new[]{"GH_TOKEN","GITHUB_TOKEN","GH_CONFIG_DIR","GH_HOST","GH_ENTERPRISE_TOKEN","GITHUB_ENTERPRISE_TOKEN"})info.Environment.Remove(key);
+        info.Environment["GH_NO_UPDATE_NOTIFIER"]="1";
         info.Environment["GH_PROMPT_DISABLED"]="1";
         using var p=System.Diagnostics.Process.Start(info)!;
         p.StandardInput.Close();
@@ -215,8 +223,20 @@ sealed class Groove : Form {
         if(p.ExitCode!=0)throw new Exception();
         return buffer.ToArray();
     }
+    bool EnabledAuto()=>File.Exists(Path.Combine(data,"stage-daily-v1"));
+    async Task Reveal(){
+        try {
+            if(staged==null||!File.Exists(staged))throw new IOException();
+            var path=staged;
+            var folder=Directory.GetParent(path)!;
+            var bytes=await File.ReadAllBytesAsync(path);
+            if(!Stage.Valid(bytes,bytes.Length,folder.Name))throw new InvalidDataException();
+            MessageBox.Show($"Verified {path}\nReview the private release. Quit Groove, extract the unsigned build to a fresh folder and launch it there. Keep the previous folder for rollback.");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder.FullName){UseShellExecute=true});
+        }catch{MessageBox.Show("No verified update is ready. Choose Check for updates to retry.");}
+    }
     async Task Check(bool manual){
-        if(checking)return;
+        if(checking||(!manual&&!EnabledAuto()))return;
         checking=true;
         try{
             var version=typeof(Groove).Assembly.GetName().Version!.ToString(3);
@@ -224,18 +244,14 @@ sealed class Groove : Form {
             var raw=await Run($"selectRelease(JSON.parse({J(release.RootElement.GetRawText())}),{J(version)},'win-x64')");
             using var parsed=JsonDocument.Parse(raw);
             var item=parsed.RootElement;
-            if(item.TryGetProperty("current",out _)){if(manual)MessageBox.Show("Groove is up to date.");return;}
+            if(item.TryGetProperty("current",out _)){staged=null;if(manual)MessageBox.Show("Groove is up to date.");return;}
             var name=item.GetProperty("file").GetString()!;
-            if(!manual){tray.ShowBalloonTip(5000,"Groove update available",name+" · Choose Check for updates to download.",ToolTipIcon.Info);return;}
-            if(MessageBox.Show($"Download {name} from your private release and verify its digest? This unsigned build requires manual installation.","Groove",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-            var bytes=await Fetch("assets/"+item.GetProperty("id").GetInt64(),true);
-            if(bytes.Length!=item.GetProperty("size").GetInt32()||Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant()!=item.GetProperty("digest").GetString())throw new Exception();
-            var folder=Directory.CreateDirectory(Path.Combine(data,"Updates")).FullName;
-            var path=Path.Combine(folder,name);
-            using(var file=new FileStream(path,FileMode.CreateNew)){await file.WriteAsync(bytes);}
-            MessageBox.Show($"Verified {path}\nQuit Groove and extract into a fresh folder after reviewing the release. Keep your current version for rollback.");
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder){UseShellExecute=true});
-        }catch{if(manual)MessageBox.Show("Check GitHub CLI authentication, private release availability, download integrity and disk space. Existing files are never overwritten.");}
+            if(manual&&!EnabledAuto()&&MessageBox.Show($"Download and verify {name} for review?","Groove",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+            var result=await Stage.Save(item,Path.Combine(data,"Updates"),()=>manual||EnabledAuto(),id=>Fetch("assets/"+id,true));
+            staged=result.path;
+            if(staged!=null&&manual)await Reveal();
+            else if(result.fresh)tray.ShowBalloonTip(5000,"Groove update downloaded",name+" · Show verified update to review.",ToolTipIcon.Info);
+        }catch{staged=null;if(manual)MessageBox.Show("Check GitHub CLI sign-in via Credential Manager, repository access, verification and disk space. No installation occurred.");}
         finally{checking=false;}
     }
 }
